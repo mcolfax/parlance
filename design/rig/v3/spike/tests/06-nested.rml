@@ -1,0 +1,73 @@
+<Rive version="1" kind="fragment">
+    <!-- Test 06: nested artboards. "Dust" is an effect in its own artboard (a component with its own state
+         machine and a puff timeline); the bird's artboard places two of it at the feet and drives them.
+         One is played by its own state machine (fired from the parent's view model trigger), the other is
+         scrubbed from a timeline in the parent (NestedRemapAnimation), as a move would key it. -->
+    <Artboard isComponent="true" defaultStateMachineId="0:407" x="1200" y="400" width="80" height="40" name="Dust" id="0:402">
+        <StateMachine name="Dust" id="0:407">
+            <StateMachineLayer name="Puff" id="0:408">
+                <AnyState x="400" y="-120"/>
+                <ExitState x="600" y="-120"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:409"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:420" id="0:409"/>
+            </StateMachineLayer>
+        </StateMachine>
+        <Node x="40" y="30" name="puff" id="0:430">
+            <Shape x="-16" y="0" name="l"><Ellipse width="14" height="10" name="P"/><Fill name="F"><SolidColor colorValue="FFBFB6A3" name="C"/></Fill></Shape>
+            <Shape x="0" y="-4" name="m"><Ellipse width="18" height="14" name="P"/><Fill name="F"><SolidColor colorValue="FFCFC7B5" name="C"/></Fill></Shape>
+            <Shape x="16" y="0" name="r"><Ellipse width="14" height="10" name="P"/><Fill name="F"><SolidColor colorValue="FFBFB6A3" name="C"/></Fill></Shape>
+        </Node>
+        <!-- the puff: grows and fades over 30 frames, then holds invisible -->
+        <LinearAnimation fps="60" duration="60" name="puff" id="0:420">
+            <KeyedObject objectId="0:430">
+                <KeyedProperty property="scaleX">
+                    <KeyFrameDouble frame="0" value="0.3" interpolationType="cubic"><CubicEaseInterpolator x1="0" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="30" value="1.6"/>
+                </KeyedProperty>
+                <KeyedProperty property="scaleY">
+                    <KeyFrameDouble frame="0" value="0.3" interpolationType="cubic"><CubicEaseInterpolator x1="0" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="30" value="1.2"/>
+                </KeyedProperty>
+                <KeyedProperty property="opacity">
+                    <KeyFrameDouble frame="0" value="1" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="1" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="30" value="0"/>
+                    <KeyFrameDouble frame="60" value="0"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+    <ComponentAsset artboardId="0:402" name="Dust"/>
+
+    <Artboard defaultStateMachineId="0:457" x="1200" width="240" height="320" name="T06_Nested" id="0:452">
+        <Fill name="Background"><SolidColor colorValue="FFF6F1E4" name="C"/></Fill>
+        <StateMachine name="Bird" id="0:457">
+            <StateMachineLayer name="Land" id="0:458">
+                <AnyState x="400" y="-120"/>
+                <ExitState x="600" y="-120"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:459"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:470" id="0:459"/>
+            </StateMachineLayer>
+        </StateMachine>
+        <!-- left: plays its own state machine (the puff runs once on load) -->
+        <NestedArtboard artboardId="0:402" x="40" y="250" name="dustL" id="0:460">
+            <NestedStateMachine animationId="0:407" name="Dust"/>
+        </NestedArtboard>
+        <!-- right: the parent's "land" timeline scrubs the child's puff (time is 0–1 of its duration) -->
+        <NestedArtboard artboardId="0:402" x="120" y="250" name="dustR" id="0:461">
+            <NestedRemapAnimation animationId="0:420" name="Scrub" id="0:462"/>
+        </NestedArtboard>
+        <Shape x="120" y="200" name="bird">
+            <Ellipse width="100" height="140" name="P"/>
+            <Fill name="F"><SolidColor colorValue="FF06777C" name="C"/></Fill>
+        </Shape>
+        <LinearAnimation loopValue="loop" fps="60" duration="90" name="land" id="0:470">
+            <KeyedObject objectId="0:462">
+                <KeyedProperty property="time">
+                    <KeyFrameDouble frame="0" value="0" interpolationType="linear"/>
+                    <KeyFrameDouble frame="30" value="0.5"/>
+                    <KeyFrameDouble frame="90" value="0.5"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+</Rive>

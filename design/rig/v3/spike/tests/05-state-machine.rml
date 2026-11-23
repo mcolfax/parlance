@@ -1,0 +1,260 @@
+<Rive version="1" kind="fragment">
+    <!-- Test 05: the app contract in miniature. A state machine "Bird" driven by a view model "Bird":
+           mood     number   0 happy, 1 cheer, 2 oops (AnyState transitions; the full bird has 18)
+           hop      trigger  plays the hop once, then returns (exit time 100%)
+           talking  boolean  beak flaps while true
+           lookX/Y  number   −1…1, a Joystick scrubs two pose timelines (pupils + head)
+           body, belly, beak  colors bound into the fills (runtime theming: tokens and dark mode)
+         plus a Blink layer with random timing (a random state choosing between two waits).
+         Four layers run at once; each keys its own nodes, so they compose. -->
+    <Artboard defaultStateMachineId="0:307" viewModelId="0:390" viewModelInstanceId="0:391" x="900" width="240" height="320" name="T05_Bird" id="0:302">
+        <Fill name="Background"><SolidColor colorValue="FFF6F1E4" name="C"/></Fill>
+
+        <StateMachine name="Bird" id="0:307">
+            <!-- moods: entry → happy; from any state, mood picks its state (an AnyState transition does not
+                 re-enter the state it is already in, so a mood's loop keeps playing: proven in RML-NOTES) -->
+            <StateMachineLayer name="Mood" id="0:310">
+                <AnyState x="0" y="-160">
+                    <StateTransition stateToId="0:312" duration="150">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator><BindablePropertyNumber><DataBindContext sourcePathIds="0:390-0:392" propertyKey="636"/></BindablePropertyNumber></TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="0"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:313" duration="150">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator><BindablePropertyNumber><DataBindContext sourcePathIds="0:390-0:392" propertyKey="636"/></BindablePropertyNumber></TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="1"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:314" duration="150">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator><BindablePropertyNumber><DataBindContext sourcePathIds="0:390-0:392" propertyKey="636"/></BindablePropertyNumber></TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="2"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnyState>
+                <ExitState x="600" y="-160"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:312"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:340" id="0:312"/>
+                <AnimationState x="400" y="0" animationId="0:341" id="0:313"/>
+                <AnimationState x="600" y="0" animationId="0:342" id="0:314"/>
+            </StateMachineLayer>
+
+            <!-- moves: rest ⇄ hop on the trigger -->
+            <StateMachineLayer name="Move" id="0:315">
+                <AnyState x="400" y="-160"/>
+                <ExitState x="600" y="-160"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:316"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:343" id="0:316">
+                    <StateTransition stateToId="0:317">
+                        <TransitionViewModelCondition>
+                            <TransitionPropertyViewModelComparator><BindablePropertyTrigger><DataBindContext sourcePathIds="0:390-0:393" propertyKey="686"/></BindablePropertyTrigger></TransitionPropertyViewModelComparator>
+                            <TransitionValueTriggerComparator/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="200" y="160" animationId="0:344" reset="true" id="0:317">
+                    <StateTransition stateToId="0:316" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100"/>
+                </AnimationState>
+            </StateMachineLayer>
+
+            <!-- talk: beak flaps while talking is true -->
+            <StateMachineLayer name="Talk" id="0:318">
+                <AnyState x="400" y="-160"/>
+                <ExitState x="600" y="-160"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:319"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:345" id="0:319">
+                    <StateTransition stateToId="0:320">
+                        <TransitionViewModelCondition>
+                            <TransitionPropertyViewModelComparator><BindablePropertyBoolean><DataBindContext sourcePathIds="0:390-0:394" propertyKey="634"/></BindablePropertyBoolean></TransitionPropertyViewModelComparator>
+                            <TransitionValueBooleanComparator value="true"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="200" y="160" animationId="0:346" id="0:320">
+                    <StateTransition stateToId="0:319" enableEarlyExit="true">
+                        <TransitionViewModelCondition>
+                            <TransitionPropertyViewModelComparator><BindablePropertyBoolean><DataBindContext sourcePathIds="0:390-0:394" propertyKey="634"/></BindablePropertyBoolean></TransitionPropertyViewModelComparator>
+                            <TransitionValueBooleanComparator value="false"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+            </StateMachineLayer>
+
+            <!-- blink: after each blink a random state picks a 2 s or 3.5 s wait -->
+            <StateMachineLayer name="Blink" id="0:321">
+                <AnyState x="400" y="-160"/>
+                <ExitState x="600" y="-160"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:323"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:347" random="true" id="0:322">
+                    <StateTransition stateToId="0:323" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100" randomWeight="1"/>
+                    <StateTransition stateToId="0:324" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100" randomWeight="1"/>
+                </AnimationState>
+                <AnimationState x="400" y="0" animationId="0:348" reset="true" id="0:323">
+                    <StateTransition stateToId="0:322" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100"/>
+                </AnimationState>
+                <AnimationState x="400" y="160" animationId="0:349" reset="true" id="0:324">
+                    <StateTransition stateToId="0:322" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100"/>
+                </AnimationState>
+            </StateMachineLayer>
+        </StateMachine>
+
+        <!-- look: lookX / lookY scrub two pose timelines (−1 = first frame, 1 = last) -->
+        <Joystick posX="120" posY="160" width="2" height="2" xId="0:350" yId="0:351" name="look" id="0:325">
+            <DataBindContext sourcePathIds="0:390-0:395" propertyKey="299"/>
+            <DataBindContext sourcePathIds="0:390-0:396" propertyKey="300"/>
+        </Joystick>
+
+        <!-- the bird (first sibling draws on top) -->
+        <Node x="120" y="292" name="root" id="0:330">
+            <Node name="mood" id="0:331">
+                <Node x="0" y="-150" name="head" id="0:332">
+                    <Node x="22" y="0" name="pupil" id="0:333">
+                        <Solo activeComponentId="0:3341" name="eye" id="0:334">
+                            <Shape name="open" id="0:3341">
+                                <Ellipse width="16" height="20" name="Path"/>
+                                <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+                            </Shape>
+                            <Shape name="closed" id="0:3342">
+                                <Rectangle width="20" height="4" name="Path"/>
+                                <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+                            </Shape>
+                        </Solo>
+                    </Node>
+                    <Shape x="22" y="0" name="eyeWhite">
+                        <Ellipse width="34" height="38" name="Path"/>
+                        <Fill name="Fill"><SolidColor colorValue="FFFCF7E9" name="C"/></Fill>
+                    </Shape>
+                    <Solo x="44" y="22" activeComponentId="0:3361" name="beak" id="0:336">
+                        <Shape name="closed" id="0:3361">
+                            <Triangle width="28" height="34" rotation="1.5707964" name="Path"/>
+                            <Fill name="Fill"><SolidColor colorValue="FFF6B340" name="C"><DataBindContext sourcePathIds="0:390-0:399" propertyKey="37"/></SolidColor></Fill>
+                        </Shape>
+                        <Shape name="open" id="0:3362">
+                            <Triangle width="40" height="34" rotation="1.5707964" name="Path"/>
+                            <Fill name="Fill"><SolidColor colorValue="FFF6B340" name="C"><DataBindContext sourcePathIds="0:390-0:399" propertyKey="37"/></SolidColor></Fill>
+                            <Stroke thickness="5" name="Mouth"><SolidColor colorValue="FF3E2519" name="C"/></Stroke>
+                        </Shape>
+                    </Solo>
+                    <Node x="-6" y="-60" name="crest" id="0:337">
+                        <Shape x="0" y="-16" name="feather">
+                            <Ellipse width="16" height="42" name="Path"/>
+                            <Fill name="Fill"><SolidColor colorValue="FFEE5F35" name="C"/></Fill>
+                        </Shape>
+                    </Node>
+                </Node>
+                <Shape x="10" y="-70" name="belly">
+                    <Ellipse width="80" height="100" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FFF9EFD6" name="C"><DataBindContext sourcePathIds="0:390-0:398" propertyKey="37"/></SolidColor></Fill>
+                </Shape>
+                <Shape x="0" y="-110" name="body">
+                    <Ellipse width="140" height="210" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FF06777C" name="C"><DataBindContext sourcePathIds="0:390-0:397" propertyKey="37"/></SolidColor></Fill>
+                    <Stroke thickness="5" name="Line"><SolidColor colorValue="FF0B2A1E" name="C"/></Stroke>
+                </Shape>
+            </Node>
+        </Node>
+
+        <!-- moods (each keys the mood node and the crest; held poses loop as moving holds) -->
+        <LinearAnimation loopValue="loop" fps="60" duration="120" name="mood:happy" id="0:340">
+            <KeyedObject objectId="0:331"><KeyedProperty property="rotation"><KeyFrameDouble frame="0" value="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:337"><KeyedProperty property="rotation">
+                <KeyFrameDouble frame="0" value="-0.3" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="60" value="-0.24" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="120" value="-0.3"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation loopValue="loop" fps="60" duration="40" name="mood:cheer" id="0:341">
+            <KeyedObject objectId="0:331"><KeyedProperty property="rotation"><KeyFrameDouble frame="0" value="0"/></KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:337"><KeyedProperty property="rotation">
+                <KeyFrameDouble frame="0" value="0.35" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="20" value="0.5" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="40" value="0.35"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation loopValue="loop" fps="60" duration="60" name="mood:oops" id="0:342">
+            <KeyedObject objectId="0:331"><KeyedProperty property="rotation">
+                <KeyFrameDouble frame="0" value="-0.2" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="30" value="-0.26" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="60" value="-0.2"/>
+            </KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:337"><KeyedProperty property="rotation"><KeyFrameDouble frame="0" value="-0.9"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- moves -->
+        <LinearAnimation fps="60" duration="1" name="rest" id="0:343">
+            <KeyedObject objectId="0:330"><KeyedProperty property="y"><KeyFrameDouble frame="0" value="292"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation fps="60" duration="40" name="move:hop" id="0:344">
+            <KeyedObject objectId="0:330"><KeyedProperty property="y">
+                <KeyFrameDouble frame="0" value="292" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="8" value="296" interpolationType="cubic"><CubicEaseInterpolator x1="0.2" y1="0.6" x2="0.35" y2="1"/></KeyFrameDouble>
+                <KeyFrameDouble frame="22" value="250" interpolationType="cubic"><CubicEaseInterpolator x1="0.6" y1="0" x2="0.8" y2="0.4"/></KeyFrameDouble>
+                <KeyFrameDouble frame="34" value="292"/>
+                <KeyFrameDouble frame="40" value="292"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- talk -->
+        <LinearAnimation fps="60" duration="1" name="beak:closed" id="0:345">
+            <KeyedObject objectId="0:336"><KeyedProperty propertyKey="296"><KeyFrameId frame="0" value="0:3361"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation loopValue="loop" fps="60" duration="16" name="beak:talk" id="0:346">
+            <KeyedObject objectId="0:336"><KeyedProperty propertyKey="296">
+                <KeyFrameId frame="0" value="0:3362"/>
+                <KeyFrameId frame="8" value="0:3361"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- blink -->
+        <LinearAnimation fps="60" duration="9" name="blink" id="0:347">
+            <KeyedObject objectId="0:334"><KeyedProperty propertyKey="296">
+                <KeyFrameId frame="0" value="0:3342"/>
+                <KeyFrameId frame="6" value="0:3341"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation fps="60" duration="120" name="wait:2s" id="0:348">
+            <KeyedObject objectId="0:334"><KeyedProperty propertyKey="296"><KeyFrameId frame="0" value="0:3341"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation fps="60" duration="210" name="wait:3.5s" id="0:349">
+            <KeyedObject objectId="0:334"><KeyedProperty propertyKey="296"><KeyFrameId frame="0" value="0:3341"/></KeyedProperty></KeyedObject>
+        </LinearAnimation>
+
+        <!-- look poses: frame 0 = −1 (left / up), frame 30 = 0, frame 60 = +1 (right / down) -->
+        <LinearAnimation fps="60" duration="60" name="look:x" id="0:350">
+            <KeyedObject objectId="0:333"><KeyedProperty property="x">
+                <KeyFrameDouble frame="0" value="14"/><KeyFrameDouble frame="30" value="22"/><KeyFrameDouble frame="60" value="30"/>
+            </KeyedProperty></KeyedObject>
+            <KeyedObject objectId="0:332"><KeyedProperty property="x">
+                <KeyFrameDouble frame="0" value="-6"/><KeyFrameDouble frame="30" value="0"/><KeyFrameDouble frame="60" value="6"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+        <LinearAnimation fps="60" duration="60" name="look:y" id="0:351">
+            <KeyedObject objectId="0:333"><KeyedProperty property="y">
+                <KeyFrameDouble frame="0" value="-8"/><KeyFrameDouble frame="30" value="0"/><KeyFrameDouble frame="60" value="8"/>
+            </KeyedProperty></KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+
+    <ViewModel defaultInstanceId="0:391" name="Bird" id="0:390">
+        <ViewModelPropertyNumber name="mood" id="0:392"/>
+        <ViewModelPropertyTrigger name="hop" id="0:393"/>
+        <ViewModelPropertyBoolean name="talking" id="0:394"/>
+        <ViewModelPropertyNumber name="lookX" id="0:395"/>
+        <ViewModelPropertyNumber name="lookY" id="0:396"/>
+        <ViewModelPropertyColor name="body" id="0:397"/>
+        <ViewModelPropertyColor name="belly" id="0:398"/>
+        <ViewModelPropertyColor name="beak" id="0:399"/>
+        <ViewModelInstance exports="true" name="Default" id="0:391">
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:392"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:393"/>
+            <ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="0:394"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:395"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:396"/>
+            <ViewModelInstanceColor propertyValue="FF06777C" viewModelPropertyId="0:397"/>
+            <ViewModelInstanceColor propertyValue="FFF9EFD6" viewModelPropertyId="0:398"/>
+            <ViewModelInstanceColor propertyValue="FFF6B340" viewModelPropertyId="0:399"/>
+        </ViewModelInstance>
+    </ViewModel>
+</Rive>

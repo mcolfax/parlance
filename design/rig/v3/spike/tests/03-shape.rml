@@ -1,0 +1,87 @@
+<Rive version="1" kind="fragment">
+    <!-- Test 03: shape changes. A body whose vertices are keyed (squash and stretch that keeps its area),
+         a cheek that swells (parametric ellipse keyed), and a drawing swap (Solo: eye open → closed, the way
+         bird.js swaps a slot's attachment for a blink, a leg tuck or a smear). -->
+    <Artboard defaultStateMachineId="0:107" x="300" width="240" height="320" name="T03_Shape" id="0:102">
+        <Fill name="Background"><SolidColor colorValue="FFF6F1E4" name="C"/></Fill>
+        <StateMachine name="Bird" id="0:107">
+            <StateMachineLayer name="Squash" id="0:108">
+                <AnyState x="400" y="-120"/>
+                <ExitState x="600" y="-120"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:109"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:120" id="0:109"/>
+            </StateMachineLayer>
+        </StateMachine>
+
+        <!-- eye: a Solo shows one child; keying activeComponentId swaps the drawing -->
+        <Solo x="150" y="130" activeComponentId="0:131" name="eye" id="0:130">
+            <Shape name="open" id="0:131">
+                <Ellipse width="22" height="26" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+            </Shape>
+            <Shape name="closed" id="0:132">
+                <Rectangle width="26" height="5" cornerRadiusTL="2.5" cornerRadiusTR="2.5" cornerRadiusBL="2.5" cornerRadiusBR="2.5" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+            </Shape>
+        </Solo>
+        <!-- cheek: a parametric ellipse whose size is keyed -->
+        <Shape x="96" y="170" name="cheek" id="0:140">
+            <Ellipse width="30" height="16" name="Path" id="0:141"/>
+            <Fill name="Fill"><SolidColor colorValue="FFFF8C8C" name="C"/></Fill>
+        </Shape>
+        <!-- body: four smooth points around (120,180); squash pulls the top down and pushes the sides out -->
+        <Shape x="120" y="180" name="body" id="0:150">
+            <PointsPath isClosed="true" name="Path">
+                <CubicMirroredVertex x="0" y="-110" rotation="0" distance="52" name="top" id="0:151"/>
+                <CubicMirroredVertex x="80" y="0" rotation="1.5707964" distance="60" name="right" id="0:152"/>
+                <CubicMirroredVertex x="0" y="110" rotation="3.1415927" distance="52" name="bottom"/>
+                <CubicMirroredVertex x="-80" y="0" rotation="-1.5707964" distance="60" name="left" id="0:154"/>
+            </PointsPath>
+            <Fill name="Fill"><SolidColor colorValue="FF06777C" name="C"/></Fill>
+            <Stroke thickness="6" name="Line"><SolidColor colorValue="FF0B2A1E" name="C"/></Stroke>
+        </Shape>
+
+        <!-- 0–20 squash (top down 22, sides out 16 each: the area stays about the same), 20–40 stretch, settle by 60.
+             The eye closes 18–26 (hold keys) and the cheek swells with the squash. -->
+        <LinearAnimation loopValue="loop" fps="60" duration="60" name="squash" id="0:120">
+            <KeyedObject objectId="0:151">
+                <KeyedProperty property="y">
+                    <KeyFrameDouble frame="0" value="-110" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="20" value="-88" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="40" value="-124" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="-110"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:152">
+                <KeyedProperty property="x">
+                    <KeyFrameDouble frame="0" value="80" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="20" value="96" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="40" value="72" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="80"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:154">
+                <KeyedProperty property="x">
+                    <KeyFrameDouble frame="0" value="-80" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="20" value="-96" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="40" value="-72" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="-80"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:141">
+                <KeyedProperty property="width">
+                    <KeyFrameDouble frame="0" value="30" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="20" value="44" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="40" value="30"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:130">
+                <KeyedProperty propertyKey="296">
+                    <KeyFrameId frame="0" value="0:131"/>
+                    <KeyFrameId frame="18" value="0:132"/>
+                    <KeyFrameId frame="26" value="0:131"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+</Rive>

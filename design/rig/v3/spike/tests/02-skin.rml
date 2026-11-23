@@ -1,0 +1,317 @@
+<Rive version="1" kind="fragment">
+    <!-- Test 02: bones, a bone hierarchy, and Pip's wing (js/core/pip.js wingL "folded") skinned to them with
+         blended weights. Written once by tools/skin-wing.js; edit this file, don't regenerate it. -->
+    <Artboard defaultStateMachineId="0:7" width="240" height="320" name="T02_Skin" id="0:2">
+        <Fill name="Background"><SolidColor colorValue="FFF6F1E4" name="C"/></Fill>
+        <StateMachine name="Bird" id="0:7">
+            <StateMachineLayer name="Flap" id="0:8">
+                <AnyState x="400" y="-120"/>
+                <ExitState x="600" y="-120"/>
+                <EntryState x="0" y="0"><StateTransition stateToId="0:9"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:20" id="0:9"/>
+            </StateMachineLayer>
+        </StateMachine>
+        <!-- the chain: shoulder → elbow → tip, 84.748 units each, at rest along the folded wing -->
+        <RootBone x="162" y="44" rotation="1.992" length="84.748" name="wingL" id="0:11">
+            <Bone length="84.748" name="wingL2" id="0:12">
+                <Bone length="84.748" name="wingL3" id="0:13"/>
+            </Bone>
+        </RootBone>
+        <Shape name="k-gloss" id="0:34">
+            <PointsPath isClosed="true" name="Path">
+                <CubicDetachedVertex x="96.4" y="110.4" inRotation="0.785" inDistance="5.657" outRotation="-2.356" outDistance="5.091">
+                    <CubicWeight values="37230" indices="513" inValues="40290" inIndices="513" outValues="34170" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="107.2" y="87.2" inRotation="2.287" inDistance="16.444" outRotation="-0.822" outDistance="7.642">
+                    <CubicWeight values="2550" indices="513" inValues="21165" inIndices="513" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="125.2" y="71.6" inRotation="2.575" inDistance="5.215" outRotation="-0.507" outDistance="8.237">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="136.8" y="68" inRotation="-2.601" inDistance="2.332" outRotation="0.507" outDistance="4.118">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="132.8" y="82.4" inRotation="-0.903" inDistance="9.683" outRotation="2.271" outDistance="26.683">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="14025" outIndices="513"/>
+                </CubicDetachedVertex>
+                <Skin name="Skin">
+                    <Tendon boneId="0:11" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="162" ty="44" name="T1"/>
+                    <Tendon boneId="0:12" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="127.333" ty="121.333" name="T2"/>
+                    <Tendon boneId="0:13" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="92.667" ty="198.667" name="T3"/>
+                </Skin>
+            </PointsPath>
+            <Fill name="Fill"><SolidColor colorValue="FF6CC3C2" name="C"/></Fill>
+        </Shape>
+        <Shape name="k-ink" id="0:33">
+            <PointsPath isClosed="true" name="Path">
+                <CubicDetachedVertex x="65.6" y="198.4" inRotation="1.571" inDistance="1.6" outRotation="-1.571" outDistance="0.4">
+                    <CubicWeight values="49725" indices="770" inValues="51765" inIndices="770" outValues="49215" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="63.6" y="196.8" inRotation="0.588" inDistance="1.442" outRotation="-2.601" outDistance="2.332">
+                    <CubicWeight values="48960" indices="770" inValues="49215" inIndices="770" outValues="48450" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="64.4" y="192.8" inRotation="2.433" inDistance="3.688" outRotation="-0.785" outDistance="1.697">
+                    <CubicWeight values="42840" indices="770" inValues="47940" inIndices="770" outValues="40290" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="70.8" y="186.8" inRotation="2.356" inDistance="3.394" outRotation="-0.733" outDistance="5.381">
+                    <CubicWeight values="29580" indices="770" inValues="34935" inIndices="770" outValues="21675" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="76.4" y="184" inRotation="-1.571" inDistance="1.6" outRotation="1.571" outDistance="0.8">
+                    <CubicWeight values="21930" indices="770" inValues="19635" inIndices="770" outValues="22950" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="69.2" y="196" inRotation="-0.996" inDistance="8.099" outRotation="2.09" outDistance="3.225">
+                    <CubicWeight values="44370" indices="770" inValues="31365" inIndices="770" outValues="49215" outIndices="770"/>
+                </CubicDetachedVertex>
+                <Skin name="Skin">
+                    <Tendon boneId="0:11" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="162" ty="44" name="T1"/>
+                    <Tendon boneId="0:12" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="127.333" ty="121.333" name="T2"/>
+                    <Tendon boneId="0:13" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="92.667" ty="198.667" name="T3"/>
+                </Skin>
+            </PointsPath>
+            <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+        </Shape>
+        <Shape name="k-ink" id="0:32">
+            <PointsPath isClosed="true" name="Path">
+                <CubicDetachedVertex x="116.4" y="230.4" inRotation="0.381" inDistance="2.154" outRotation="-2.356" outDistance="0.566">
+                    <CubicWeight values="59925" indices="770" inValues="59925" inIndices="770" outValues="59670" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="113.2" y="229.6" inRotation="0" inDistance="1.2" outRotation="3.142" outDistance="3.2">
+                    <CubicWeight values="60435" indices="770" inValues="60180" inIndices="770" outValues="61710" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="117.2" y="213.6" inRotation="2.024" inDistance="16.458" outRotation="-1.107" outDistance="10.733">
+                    <CubicWeight values="38760" indices="770" inValues="60690" inIndices="770" outValues="21165" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="125.2" y="202.4" inRotation="-2.356" inDistance="1.697" outRotation="0.785" outDistance="0.566">
+                    <CubicWeight values="17085" indices="770" inValues="16320" inIndices="770" outValues="17340" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="125.2" y="204.8" inRotation="-1.326" inDistance="1.649" outRotation="1.951" outDistance="2.154">
+                    <CubicWeight values="20400" indices="770" inValues="17850" inIndices="770" outValues="23715" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="121.2" y="220.4" inRotation="-1.373" inDistance="6.119" outRotation="1.849" outDistance="2.912">
+                    <CubicWeight values="45900" indices="770" inValues="36465" inIndices="770" outValues="49980" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="119.2" y="228" inRotation="-1.326" inDistance="1.649" outRotation="1.713" outDistance="2.828">
+                    <CubicWeight values="56355" indices="770" inValues="54570" inIndices="770" outValues="59415" outIndices="770"/>
+                </CubicDetachedVertex>
+                <Skin name="Skin">
+                    <Tendon boneId="0:11" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="162" ty="44" name="T1"/>
+                    <Tendon boneId="0:12" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="127.333" ty="121.333" name="T2"/>
+                    <Tendon boneId="0:13" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="92.667" ty="198.667" name="T3"/>
+                </Skin>
+            </PointsPath>
+            <Fill name="Fill"><SolidColor colorValue="FF0B2A1E" name="C"/></Fill>
+        </Shape>
+        <Shape name="ol" id="0:31">
+            <PointsPath name="Path">
+                <CubicDetachedVertex x="163.6" y="39.6" inRotation="0" inDistance="0" outRotation="-2.554" outDistance="1.442">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="156.8" y="35.2" inRotation="0" inDistance="2.8" outRotation="-2.976" outDistance="2.433">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="148.4" y="38.4" inRotation="-0.494" inDistance="5.906" outRotation="2.614" outDistance="5.557">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="127.2" y="52" inRotation="-0.661" inDistance="9.121" outRotation="2.507" outDistance="9.44">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="103.2" y="72" inRotation="-0.806" inDistance="13.862" outRotation="2.356" outDistance="14.142">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="3315" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="67.6" y="111.6" inRotation="-0.932" inDistance="15.44" outRotation="2.246" outDistance="15.367">
+                    <CubicWeight values="56100" indices="513" inValues="33660" inIndices="513" outValues="255" outIndices="2"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="47.2" y="145.6" inRotation="-1.09" inDistance="10.377" outRotation="2.085" outDistance="10.568">
+                    <CubicWeight values="255" indices="2" inValues="255" inIndices="2" outValues="5610" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="38.4" y="166.4" inRotation="-1.347" inDistance="9.024" outRotation="1.785" outDistance="9.415">
+                    <CubicWeight values="21165" indices="770" inValues="8925" inIndices="770" outValues="35955" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="35.2" y="199.6" inRotation="-1.571" inDistance="6.4" outRotation="1.637" outDistance="6.013">
+                    <CubicWeight values="63750" indices="770" inValues="59160" inIndices="770" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="36.8" y="204" inRotation="-2.214" inDistance="2" outRotation="0.785" outDistance="2.263">
+                    <CubicWeight values="65025" indices="770" inValues="64770" inIndices="770" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="43.6" y="208" inRotation="3.142" inDistance="4" outRotation="0" outDistance="3.6">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="65025" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="59.6" y="203.2" inRotation="-1.893" inDistance="5.06" outRotation="1.305" outDistance="4.561">
+                    <CubicWeight values="58395" indices="770" inValues="54060" inIndices="770" outValues="61710" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="52" y="236" inRotation="-1.451" inDistance="10.072" outRotation="1.69" outDistance="10.072">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="52.8" y="264" inRotation="-1.695" inDistance="6.45" outRotation="1.385" outDistance="6.512">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="56.8" y="275.2" inRotation="-2.129" inDistance="3.774" outRotation="0.862" outDistance="3.688">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="65.6" y="280.8" inRotation="-3.031" inDistance="3.622" outRotation="0.219" outDistance="3.688">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="79.2" y="277.6" inRotation="2.57" inDistance="6.657" outRotation="-0.656" outDistance="6.56">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="98.4" y="258" inRotation="2.26" inDistance="8.809" outRotation="-0.882" outDistance="8.809">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="112.4" y="235.6" inRotation="3" inDistance="2.828" outRotation="-0.142" outDistance="2.828">
+                    <CubicWeight values="64515" indices="770" inValues="65025" inIndices="770" outValues="63750" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="115.6" y="256" inRotation="-1.951" inDistance="4.308" outRotation="1.279" outDistance="4.176">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="120.8" y="260.4" inRotation="-2.678" inDistance="1.789" outRotation="0.381" outDistance="2.154">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="126.4" y="260.8" inRotation="2.678" inDistance="3.578" outRotation="-0.322" outDistance="3.795">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="142" y="252.8" inRotation="2.428" inDistance="7.94" outRotation="-0.675" outDistance="7.684">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="62475" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="162" y="231.6" inRotation="2.179" inDistance="11.207" outRotation="-0.983" outDistance="11.538">
+                    <CubicWeight values="35445" indices="770" inValues="52275" inIndices="770" outValues="17340" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="180.4" y="196.4" inRotation="1.989" inDistance="11.819" outRotation="-1.153" outDistance="11.819">
+                    <CubicWeight values="255" indices="2" inValues="1020" inIndices="770" outValues="255" outIndices="2"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="190.4" y="167.2" inRotation="1.789" inDistance="14.751" outRotation="-1.332" outDistance="15.232">
+                    <CubicWeight values="56610" indices="513" inValues="255" inIndices="2" outValues="34425" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="200.4" y="108" inRotation="1.691" inDistance="13.297" outRotation="-1.42" outDistance="13.351">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="201.6" y="88.4" inRotation="1.471" inDistance="4.02" outRotation="-1.67" outDistance="4.02">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="198.4" y="84" inRotation="0.785" inDistance="1.131" outRotation="0" outDistance="0">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <Skin name="Skin">
+                    <Tendon boneId="0:11" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="162" ty="44" name="T1"/>
+                    <Tendon boneId="0:12" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="127.333" ty="121.333" name="T2"/>
+                    <Tendon boneId="0:13" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="92.667" ty="198.667" name="T3"/>
+                </Skin>
+            </PointsPath>
+            <Stroke thickness="10.4" cap="round" join="round" name="Line"><SolidColor colorValue="FF0B2A1E" name="C"/></Stroke>
+        </Shape>
+        <Shape name="k-body" id="0:30">
+            <PointsPath isClosed="true" name="Path">
+                <CubicDetachedVertex x="64" y="280.8" inRotation="0.322" inDistance="7.589" outRotation="-2.839" outDistance="6.705">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="52.8" y="260.4" inRotation="1.468" inDistance="11.662" outRotation="-1.684" outDistance="17.713">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="58.4" y="208" inRotation="1.961" inDistance="14.708" outRotation="-1.19" outDistance="4.308">
+                    <CubicWeight values="62730" indices="770" inValues="255" inIndices="3" outValues="58905" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="55.2" y="205.2" inRotation="-0.507" inDistance="4.118" outRotation="2.622" outDistance="9.675">
+                    <CubicWeight values="61710" indices="770" inValues="58650" inIndices="770" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="36" y="202" inRotation="1.131" inDistance="7.515" outRotation="-1.93" outDistance="3.418">
+                    <CubicWeight values="64770" indices="770" inValues="255" inIndices="3" outValues="63495" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="36.4" y="179.6" inRotation="1.768" inDistance="8.158" outRotation="-1.406" outDistance="2.433">
+                    <CubicWeight values="41820" indices="770" inValues="53550" inIndices="770" outValues="37995" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="38" y="171.2" inRotation="1.951" inDistance="2.154" outRotation="-1.406" outDistance="2.433">
+                    <CubicWeight values="28305" indices="770" inValues="31875" inIndices="770" outValues="24480" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="39.6" y="164.4" inRotation="1.893" inDistance="1.265" outRotation="-1.249" outDistance="1.265">
+                    <CubicWeight values="17595" indices="770" inValues="19380" inIndices="770" outValues="15810" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="42" y="158.4" inRotation="1.951" inDistance="2.154" outRotation="-1.212" outDistance="17.088">
+                    <CubicWeight values="8925" indices="770" inValues="11730" inIndices="770" outValues="255" outIndices="2"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="71.2" y="107.6" inRotation="2.236" inDistance="18.804" outRotation="-0.934" outDistance="11.44">
+                    <CubicWeight values="49215" indices="513" inValues="255" inIndices="2" outValues="31620" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="86.8" y="88.8" inRotation="2.304" inDistance="10.763" outRotation="-0.827" outDistance="13.588">
+                    <CubicWeight values="12495" indices="513" inValues="28050" inIndices="513" outValues="1020" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="115.6" y="62" inRotation="2.459" inDistance="16.492" outRotation="-0.687" outDistance="20.179">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="140.8" y="43.2" inRotation="2.596" inDistance="13.103" outRotation="-0.516" outDistance="13.793">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="157.2" y="35.6" inRotation="3.142" inDistance="2.8" outRotation="0" outDistance="0">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="159.6" y="35.6" inRotation="0" inDistance="0" outRotation="0" outDistance="0">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="167.6" y="43.6" inRotation="0" inDistance="0" outRotation="0.785" outDistance="11.314">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="201.6" y="89.2" inRotation="-1.789" inDistance="3.688" outRotation="1.326" outDistance="1.649">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="200" y="113.6" inRotation="-1.441" inDistance="9.278" outRotation="1.661" outDistance="4.418">
+                    <CubicWeight values="255" indices="1" inValues="255" inIndices="1" outValues="255" outIndices="1"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="198.4" y="126.4" inRotation="-1.429" inDistance="2.828" outRotation="1.666" outDistance="8.438">
+                    <CubicWeight values="1785" indices="513" inValues="510" inIndices="513" outValues="8415" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="192" y="162.4" inRotation="-1.352" inDistance="14.751" outRotation="1.831" outDistance="6.21">
+                    <CubicWeight values="49980" indices="513" inValues="27030" inIndices="513" outValues="57885" outIndices="513"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="185.2" y="184.4" inRotation="-1.2" inDistance="7.725" outRotation="1.893" outDistance="2.53">
+                    <CubicWeight values="255" indices="2" inValues="64515" inIndices="513" outValues="255" outIndices="2"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="182.8" y="191.2" inRotation="-0.983" inDistance="1.442" outRotation="1.901" outDistance="14.8">
+                    <CubicWeight values="255" indices="2" inValues="255" inIndices="2" outValues="255" outIndices="2"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="158" y="236.8" inRotation="-0.869" inDistance="13.624" outRotation="2.238" outDistance="26.488">
+                    <CubicWeight values="45645" indices="770" inValues="24480" inIndices="770" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="118" y="258.8" inRotation="0.733" inDistance="10.763" outRotation="-2.356" outDistance="5.091">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="113.2" y="244" inRotation="1.525" inDistance="8.809" outRotation="-1.626" outDistance="7.211">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="64770" outIndices="770"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="107.6" y="244.8" inRotation="-1.03" inDistance="9.33" outRotation="2.126" outDistance="13.653">
+                    <CubicWeight values="255" indices="3" inValues="64770" inIndices="770" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <CubicDetachedVertex x="90" y="268.4" inRotation="-0.811" inDistance="11.034" outRotation="2.356" outDistance="15.839">
+                    <CubicWeight values="255" indices="3" inValues="255" inIndices="3" outValues="255" outIndices="3"/>
+                </CubicDetachedVertex>
+                <Skin name="Skin">
+                    <Tendon boneId="0:11" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="162" ty="44" name="T1"/>
+                    <Tendon boneId="0:12" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="127.333" ty="121.333" name="T2"/>
+                    <Tendon boneId="0:13" xx="-0.409" xy="0.913" yx="-0.913" yy="-0.409" tx="92.667" ty="198.667" name="T3"/>
+                </Skin>
+            </PointsPath>
+            <Fill name="Fill"><SolidColor colorValue="FF06777C" name="C"/></Fill>
+        </Shape>
+        <!-- a flap: the shoulder swings the wing out while the elbow and tip curl back and drag behind -->
+        <LinearAnimation loopValue="loop" fps="60" duration="60" name="flap" id="0:20">
+            <KeyedObject objectId="0:11">
+                <KeyedProperty property="rotation">
+                    <KeyFrameDouble frame="0" value="1.992" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="30" value="1.294" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="1.992"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:12">
+                <KeyedProperty property="rotation">
+                    <KeyFrameDouble frame="0" value="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="33" value="0.489" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="0"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:13">
+                <KeyedProperty property="rotation">
+                    <KeyFrameDouble frame="0" value="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="36" value="0.611" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble frame="60" value="0"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+    </Artboard>
+</Rive>

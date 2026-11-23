@@ -1,0 +1,9 @@
+{
+  "name": "parlance-rive-spike",
+  "private": true,
+  "description": "Stage B spike: the Rive web runtime, pinned, for tools/web-proof.js",
+  "devDependencies": {
+    "@rive-app/canvas": "2.51.0",
+    "@rive-app/canvas-lite": "2.51.0"
+  }
+}
