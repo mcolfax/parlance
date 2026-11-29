@@ -42,7 +42,7 @@ U('Body & health basics', 'A2', [
     [['la ricetta', 'prescription|recipe', 'f'], ['la compressa', 'tablet|pill', 'f'], ['lo sciroppo', 'syrup|cough syrup', 'm'], ['la pomata', 'ointment|cream', 'f'], ['il cerotto', 'plaster|band-aid|bandage', 'm'],
      ['volte al giorno', 'times a day|times per day'], ['dopo i pasti', 'after meals|after eating'], ['senza ricetta', 'without a prescription|over the counter']],
     [['Vorrei qualcosa per il mal di gola.', 'I would like something for a sore throat.|I’d like something for a sore throat.|I need something for a sore throat.|Do you have something for a sore throat?'],
-     ['Ha la ricetta?', 'Do you have a prescription?|Have you got a prescription?|Do you have the prescription?'],
+     ['Ha la ricetta?|Hai la ricetta?', 'Do you have a prescription?|Have you got a prescription?|Do you have the prescription?'],
      ['Prenda una compressa due volte al giorno.', 'Take one tablet twice a day.|Take a tablet twice a day.|Take one pill twice a day.|Take a pill twice a day.|Take one tablet two times a day.|Take a tablet two times a day.'],
      ['Lo sciroppo si prende dopo i pasti.', 'The syrup is taken after meals.|You take the syrup after meals.|Take the syrup after meals.|The syrup should be taken after meals.|One takes the syrup after meals.'],
      ['Questa pomata si compra senza ricetta.', 'This ointment can be bought without a prescription.|You can buy this ointment without a prescription.|This ointment is sold without a prescription.|This cream can be bought without a prescription.|You can buy this cream without a prescription.|This ointment is available over the counter.']],

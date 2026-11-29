@@ -171,7 +171,7 @@ U('Shopping & clothes', 'A2', [
     [['Posso provare questa giacca?', 'Can I try this jacket on?|May I try this jacket on?|Can I try on this jacket?|May I try on this jacket?'],
      ['Che taglia porta?', 'What size do you wear?|What size are you?|What is your size?|What’s your size?'],
      ['La giacca mi sta stretta.', 'The jacket is tight on me.|The jacket is too tight on me.|The jacket is tight.|The jacket fits me tight.|The jacket feels tight on me.'],
-     ['Ha una taglia più grande?', 'Do you have a bigger size?|Do you have a larger size?|Have you got a bigger size?'],
+     ['Ha una taglia più grande?|Hai una taglia più grande?', 'Do you have a bigger size?|Do you have a larger size?|Have you got a bigger size?'],
      ['I pantaloni mi stanno bene.', 'The pants fit me well.|The trousers fit me well.|The pants fit well.|The trousers fit well.|The pants look good on me.|The trousers look good on me.']],
     [['Posso ___ questa giacca?', 'provare|provo|provi', 'Can I try this jacket on?'], ['La giacca mi sta ___.', 'stretta|stretto|strette', 'The jacket is tight on me.'], ['I pantaloni mi ___ bene.', 'stanno|sta|stai', 'The pants fit me well.']]),
   L('it-22-4', 'Paying',
