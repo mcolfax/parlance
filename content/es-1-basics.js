@@ -382,10 +382,10 @@ U('Travel & directions', 'A2', [
         ['hablar (regular -ar): to speak', null, [['yo', 'habl**o**'], ['tú', 'habl**as**'], ['él/ella/usted', 'habl**a**'], ['nosotros', 'habl**amos**'], ['ellos/ustedes', 'habl**an**']]]]),
     [['la ayuda', 'help', 'f'], ['ayudar', 'to help'], ['perder', 'to lose'], ['el pasaporte', 'passport', 'm'],
      ['la farmacia', 'pharmacy', 'f'], ['enfermo', 'sick|ill'], ['la policía', 'police', 'f'], ['hablar', 'to speak|to talk']],
-    [['¿Me puede ayudar?|¿Puede ayudarme?', 'Can you help me?|Could you help me?'],
+    [['¿Me puede ayudar?|¿Puede ayudarme?|¿Me puedes ayudar?|¿Puedes ayudarme?', 'Can you help me?|Could you help me?'],
      ['Perdí mi pasaporte.', 'I lost my passport.|I have lost my passport.'],
      ['¿Dónde está la farmacia más cercana?', 'Where is the nearest pharmacy?|Where is the closest pharmacy?'],
-     ['¿Habla inglés?|¿Habla usted inglés?', 'Do you speak English?'],
+     ['¿Habla inglés?|¿Habla usted inglés?|¿Hablas inglés?', 'Do you speak English?'],
      ['Estoy enfermo.|Estoy enferma.', 'I am sick.|I am ill.']],
     [['¿Me ___ ayudar? (usted)', 'puede|puedes|pueden', 'Can you help me?'], ['Ayer ___ mi pasaporte.', 'perdí|perdió|pierdo', 'Yesterday I lost my passport.'], ['¿___ inglés? (usted)', 'Habla|Hablas|Hablo', 'Do you speak English?']])
 ])
