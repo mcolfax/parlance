@@ -770,6 +770,16 @@ async function main(){
         ok(Q.P.evaluate(old, 'eres').ok && Q.E('feedbackAnswer')(old).t === 'eres' && !!fpo && /…$/.test(fpo.textContent), 'an old saved form question still works');
         Q.E('endRun')(); }
       ok(fd(gl('it-21-2')).length === 0, 'only two-column tables are drilled'); }
+    // every form question says which verb it wants (2026-11-25): within one table, answers of more than one word never end in different, repeated words
+    { const bad = [];
+      for (const lang of LANG_IDS) for (const l of Q.P.COURSE[lang].units.flatMap(u => u.lessons)){
+        const byCap = new Map(); for (const d of Q.E('formDrills')(l)){ if (!byCap.has(d.cap)) byCap.set(d.cap, new Set()); byCap.get(d.cap).add(d.slot); }
+        for (const [cap, slots] of byCap){ const lasts = [...slots].map(s => s.split(' ')).filter(w => w.length > 1).map(w => w[w.length - 1]); if (new Set(lasts).size !== lasts.length) bad.push(l.id + ' ' + cap + ': ' + [...slots].join(' | ')); }
+      }
+      ok(!bad.length, 'every form question says which verb it wants: ' + bad.join('; ')); }
+    { const d1 = Q.E('formDrills')(Q.E('getLesson')('es-9-1')).find(x => x.label === 'tú'), d2 = Q.E('formDrills')(Q.E('getLesson')('es-33-1')).find(x => x.label === 'tú');
+      ok(d1 && d1.slot === 'has' && d1.post === 'terminado' && d2 && d2.slot === 'vas' && d2.post === 'a reservar', 'es-9-1 and es-33-1 name their verb ' + JSON.stringify([d1, d2])); }
+    ok(!Q.E('formDrills')(Q.E('getLesson')('es-21-3')).length, 'tables of meanings (days, time words) are never asked as forms');
     // mistakes are noted, listed and cleared
     Q.E('S.settings.lang = "es"');
     Q.E('startLesson("es-1-1")'); qfoot('Start lesson').click();
