@@ -13,10 +13,13 @@ const CONTR = new Map(Object.entries({
   "let's": 'let us', "haven't": 'have not', "hasn't": 'has not', "hadn't": 'had not', "shouldn't": 'should not', "wouldn't": 'would not', "couldn't": 'could not',
   okay: 'ok'
 }));
+/* the same contractions typed without the apostrophe ("dont", "wouldnt"), except the ones that are words of their own */
+const CONTR_BARE = new Map([...CONTR].filter(([k]) => k.includes("'")).map(([k, v]) => [k.replace(/'/g, ''), v])
+  .filter(([k]) => !['were', 'its', 'well', 'ill', 'hell', 'shell', 'id', 'wed', 'shed', 'lets', 'names'].includes(k)));
 function norm(s, lang){
   let x = String(s ?? '').normalize('NFC').toLowerCase().replace(/[’‘`´]/g, "'").replace(/(\d):(\d)/g, '$1 $2').replace(PUNCT, ' ');
   let toks = x.split(/\s+/).filter(Boolean);
-  if (lang === 'en') toks = toks.flatMap(t => (CONTR.get(t) || t).split(' '));
+  if (lang === 'en') toks = toks.flatMap(t => (CONTR.get(t) || CONTR_BARE.get(t) || t).split(' '));
   toks = toks.map(t => t.replace(/'/g, '')).filter(Boolean);
   if (lang === 'en'){
     toks = toks.map(t => NUMW.has(t) ? String(NUMW.get(t)) : t);
@@ -140,6 +143,7 @@ function dropSubj(n, lang){
   return i > 0 && S.has(n.slice(0, i)) ? n.slice(i + 1) : n;
 }
 const SUBJ_NOTE = 'In Spanish and Italian you can leave out the pronoun, so both count.';
+const SUBJ_BARE = { es: { el: 'él', tu: 'tú' } };   // an opening pronoun typed without its accent
 function check(input, accepted, lang, opt = {}){
   const typo = opt.typo !== false;
   const ua = norm(input, lang);
@@ -156,6 +160,15 @@ function check(input, accepted, lang, opt = {}){
         if (x === ua && y === na) continue;
         if (x === y) return { ok: true, level: 'exact', match: a, note: SUBJ_NOTE };
         if (fold(y) === fold(x) || fold2(y) === fold(x)) return { ok: true, level: 'accent', match: a, note: accentNote(input, a, lang) };
+      }
+    }
+    const bare = SUBJ_BARE[lang], sp = ua.indexOf(' '), pron = bare && sp > 0 ? bare[ua.slice(0, sp)] : null;
+    if (pron){   // "El dijo": él without its accent, where the answer leaves the pronoun out
+      const rest = ua.slice(sp + 1);
+      for (const [a, na] of nas){
+        if (dropSubj(na, lang) !== na) continue;   // the answer has its own pronoun: the checks above cover it
+        if (rest === na) return { ok: true, level: 'accent', match: a, note: 'Only the accent differs (' + pron + '), so it counts. You can also leave the pronoun out.' };
+        if (fold(rest) === fold(na)) return { ok: true, level: 'accent', match: a, note: accentNote(String(input).trim().replace(/^\S+\s+/, ''), a, lang) };
       }
     }
   }

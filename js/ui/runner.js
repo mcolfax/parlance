@@ -209,7 +209,7 @@ async function doCheck(){
 function feedbackAnswer(ex){
   if (ex.type === 'order') return null;
   if (ex.type === 'reply') return { t: ex.item.t, en: ex.item.e[0], target: true };
-  if (ex.type === 'form') return { t: ex.correct, en: ex.cap + ' · ' + ex.label, target: true };
+  if (ex.type === 'form') return { t: ex.full || ex.correct, en: ex.cap + ' · ' + ex.label, target: true };
   if (ex.type === 'spot') return { t: ex.fixed, en: ex.en, target: true };
   if (ex.type === 'blank') return { t: blankSaid(ex.blank), en: ex.blank.e, target: true };
   if (ex.type === 'match') return null;
@@ -531,10 +531,15 @@ const RENDER = {
     return h('div', { class: 'ex' }, qLabel('Match the pairs'), grid);
   },
   form(ex, api){
-    const typed = ex.mode === 'type';
-    const head = [qLabel(typed ? 'Write the form' : 'Choose the form'), h('p', { class: 'muted form-cap' }, ex.cap), h('div', { class: 'prompt form-prompt', lang: LANGS[ex.lang].tts }, ex.label + ' …')];
+    const typed = ex.mode === 'type', gap = ex.post ? h('span', { class: 'gap' }, ' ') : null;
+    const prompt = gap ? h('div', { class: 'prompt form-prompt framed', lang: LANGS[ex.lang].tts }, ex.label + ' ', gap, ' ' + ex.post)
+      : h('div', { class: 'prompt form-prompt', lang: LANGS[ex.lang].tts }, ex.label + ' …');
+    const head = [qLabel(typed ? 'Write the form' : 'Choose the form'), h('p', { class: 'muted form-cap' }, ex.cap), prompt];
     if (typed){ const box = answerBox(api, ex.lang, 'Type the form'); return h('div', { class: 'ex' }, ...head, box, charBar(box, ex.lang)); }
-    return h('div', { class: 'ex' }, ...head, options(ex.options, o => { api.set(o); api.ready(true); speak(o, ex.lang); }));
+    return h('div', { class: 'ex' }, ...head, options(ex.options, o => {
+      if (gap){ gap.textContent = o; gap.classList.remove('filled'); void gap.offsetWidth; gap.classList.add('filled'); }
+      api.set(o); api.ready(true); speak(ex.post ? o + ' ' + ex.post : o, ex.lang);
+    }));
   },
   gender(ex, api){
     const gap = h('span', { class: 'gap' }, ' '), sep = document.createTextNode(' ');
