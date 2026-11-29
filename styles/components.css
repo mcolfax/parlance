@@ -208,6 +208,7 @@ li.locked .st-title{color:var(--muted)}
 .forms td b,.forms th b{color:var(--line-text)}
 .form-cap{font-size:15px}
 .form-prompt{font-size:34px}
+.form-prompt.framed{font-size:28px;line-height:1.5}
 .stations.checkpoint{margin-top:6px}
 .stations.checkpoint li.open .dot{color:var(--line-text)}
 .tip>.ex-line:first-child{border-top:0;padding-top:2px}

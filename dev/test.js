@@ -518,6 +518,18 @@ async function main(){
     T('es para', ['es para ella'], 'es', false);
     T('io parlo', ['parlo'], 'it', true, 'exact');
     T('yo', ['yo'], 'es', true, 'exact');
+    // él and tú typed without the accent, where the answer leaves the pronoun out (2026-11-25)
+    T('El renunció porque el sueldo era muy bajo.', ['Renunció porque el sueldo era muy bajo.'], 'es', true, 'accent');
+    ok(P.check('El renunció porque el sueldo era muy bajo.', ['Renunció porque el sueldo era muy bajo.'], 'es').note === 'Only the accent differs (él), so it counts. You can also leave the pronoun out.', 'él without its accent says so');
+    T('el renuncio porque el sueldo era muy bajo', ['Renunció porque el sueldo era muy bajo.'], 'es', true, 'accent');
+    T('¿Tu has terminado el informe?', ['¿Has terminado el informe?'], 'es', true, 'accent');
+    T('Sueldo era muy bajo.', ['El sueldo era muy bajo.'], 'es', false);
+    T('el dijo', ['ella dijo'], 'es', false);
+    // English contractions typed without the apostrophe
+    T('If I were you, I wouldnt do it.', ['If I were you, I wouldn’t do it.'], 'en', true, 'exact');
+    T('I dont know', ['I don’t know.'], 'en', true, 'exact');
+    T('Im tired', ['I’m tired.'], 'en', true, 'exact');
+    ok(A.E('norm("its were well ill lets names", "en")') === 'its were well ill lets names', 'words that look like contractions stay words');
   }
   /* answers that count without matching exactly say why, and what differs */
   {
@@ -725,6 +737,39 @@ async function main(){
     if (dr.length){ const ex = Q.E('formEx')(sein, dr[0]); const wrong = ex.options.find(o => o !== ex.correct); const r = Q.P.evaluate(ex, wrong); ok(!r.ok, 'wrong form option never counts'); let rl = null; try { rl = Q.E('reportLink')(ex); } catch (e) {} ok(rl && rl.tagName === 'BUTTON', 'a missed form question can still build its Report link'); }
     // a lesson ends with the form drills
     ok(Q.E('buildLesson')(Q.E('getLesson')('es-1-3')).some(e => e.type === 'form'), 'lessons include form drills');
+    // form questions name their verb (2026-11-25)
+    { const gl = Q.E('getLesson'), fd = Q.E('formDrills'), fx = Q.E('formEx');
+      const l6 = gl('es-18-2'), d6 = fd(l6).find(x => x.label === 'tú'), ex6 = fx(l6, d6);
+      ok(d6 && d6.slot === 'has' && d6.post === 'leído' && d6.form === 'has leído' && ex6.mode === 'type' && ex6.correct === 'has' && ex6.full === 'has leído', 'a form question shows the words that stay ' + JSON.stringify(d6));
+      { const r1 = Q.P.evaluate(ex6, 'has'), r2 = Q.P.evaluate(ex6, 'Has leído.'), r3 = Q.P.evaluate(ex6, 'ha');
+        ok(r1.ok && r1.level === 'exact' && r2.ok && !r2.alt && !r3.ok, 'the changing word and the whole form both count: ' + JSON.stringify([r1, r2, r3])); }
+      const l7 = gl('es-25-2'), ex7 = fx(l7, fd(l7).find(x => x.label === 'tú'));
+      ok(ex7.mode === 'mc' && ex7.correct === 'estás' && ex7.post === 'cocinando' && ex7.options.every(o => !/ /.test(o)) && Q.P.evaluate(ex7, 'estás').ok && !Q.P.evaluate(ex7, 'está').ok, 'a multiple-choice form question offers only the changing word ' + JSON.stringify(ex7.options));
+      { Q.E('beginSession')('forms', 'es', [ex6]);
+        const fp = qov().querySelector('.form-prompt.framed');
+        ok(!!(fp && fp.querySelector('.gap')) && /tú/.test(fp.textContent) && /leído/.test(fp.textContent), 'the form question draws its gap');
+        Q.E('endRun')();
+        Q.E('beginSession')('forms', 'es', [ex7]);
+        const ob = [...qov().querySelectorAll('.ex button')].find(b => b.textContent === 'estás');
+        if (ob) ob.click();
+        const g7 = qov().querySelector('.form-prompt .gap');
+        ok(!!ob && !!g7 && g7.textContent === 'estás', 'tapping an option fills the gap');
+        Q.E('endRun')();
+        const l1 = gl('es-1-3'), ex1 = fx(l1, fd(l1)[0]);
+        Q.E('beginSession')('forms', 'es', [ex1]);
+        const fp1 = qov().querySelector('.form-prompt');
+        ok(!!fp1 && /…$/.test(fp1.textContent) && !fp1.querySelector('.gap'), 'an unframed form question ends in …');
+        Q.E('endRun')(); }
+      { const l9 = gl('es-8-2'), d9 = fd(l9).find(x => x.label === 'nosotros'), ex9 = fx(l9, d9);
+        ok(ex9.correct === 'nos sentimos' && Q.P.evaluate(ex9, 'nos sentimos').ok && Q.P.evaluate(ex9, 'nos sentimos (no change)').ok, 'a note in brackets is not part of the answer ' + JSON.stringify(d9));
+        let paren = 0; for (const lang of LANG_IDS) for (const l of Q.P.COURSE[lang].units.flatMap(u => u.lessons)) for (const x of fd(l)) if (/[()]/.test(x.form + x.slot)) paren++;
+        ok(paren === 0, 'no form drill answer has a bracket in it: ' + paren); }
+      { const old = { id: 999999, type: 'form', lang: 'es', lesson: gl('es-1-3'), kind: 'f', mode: 'mc', cap: 'ser', label: 'tú', correct: 'eres', options: ['soy', 'eres', 'es', 'somos'], accepted: ['eres'], ansLang: 'es', item: { t: 'eres', alt: [], e: ['ser · tú'], g: null } };
+        Q.E('beginSession')('forms', 'es', [old]);
+        const fpo = qov().querySelector('.form-prompt');
+        ok(Q.P.evaluate(old, 'eres').ok && Q.E('feedbackAnswer')(old).t === 'eres' && !!fpo && /…$/.test(fpo.textContent), 'an old saved form question still works');
+        Q.E('endRun')(); }
+      ok(fd(gl('it-21-2')).length === 0, 'only two-column tables are drilled'); }
     // mistakes are noted, listed and cleared
     Q.E('S.settings.lang = "es"');
     Q.E('startLesson("es-1-1")'); qfoot('Start lesson').click();
