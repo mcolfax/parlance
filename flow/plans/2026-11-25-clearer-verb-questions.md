@@ -1,7 +1,7 @@
 # Clearer verb questions: form questions say which verb they want, and fairer answer checking
 
 - **Cycle:** 2026-11-25
-- **Status:** approved
+- **Status:** building
 - **Release:** 4.55.0 (minor: form questions change how they ask; new accepted answers)
 - **Base:** `main` at af55168 (4.54.1)
 - **Proposals built:** none (no pending or approved learner proposals cover this). The release answers web notes directly; the orchestrator closes them with `node dev/feedback.js close 4.55.0 "…" --notes …` (see "Closing the loop").
