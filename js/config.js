@@ -17,7 +17,7 @@ const WEB = { url: 'https://ibrweunxigetiazzuwiz.supabase.co', key: 'sb_publisha
 const RELEASES = [
   { v: '4.55.0', date: '2026-11-29', title: 'Clearer verb questions', notes: [
     'Verb form questions now show the rest of the phrase around the gap (tú ___ leído), so you always know which verb they want. Notes like “(no change)” are no longer part of the answer.',
-    'Fairer answer checking: contractions without the apostrophe (dont, wouldnt) count, so does él or tú typed without its accent, and where the English “you” could be formal or informal, both forms count.',
+    'Fairer answer checking: contractions without the apostrophe (dont, wouldnt) count, and so does él or tú typed without its accent; and where the English “you” could be formal or informal, both forms count.',
   ] },
   { v: '4.54.1', date: '2026-11-18', title: 'Two small touches', notes: [
     'Spanish now accepts el vocero wherever it teaches el portavoz, and the Italian worry lesson uses pacato in a sentence.',
