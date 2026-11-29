@@ -46,7 +46,7 @@ U('Body & health basics', 'A2', [
      ['la aspirina', 'aspirin', 'f'], ['el antibiótico', 'antibiotic', 'm'], ['el termómetro', 'thermometer', 'm'], ['tomar', 'to take']],
     [['Necesito algo para la tos.', 'I need something for the cough.|I need something for my cough.|I need something for a cough.|I need something for coughing.'],
      ['Quisiera un jarabe para la gripe.', 'I’d like a cough syrup for the flu.|I would like a cough syrup for the flu.|I’d like a syrup for the flu.|I would like a syrup for the flu.|I’d like some syrup for the flu.|I would like some syrup for the flu.|I’d like a cough syrup for the cold.'],
-     ['¿Puede darme una aspirina?', 'Can you give me an aspirin?|Could you give me an aspirin?|Can I have an aspirin?|Could I have an aspirin?|Can you give me aspirin?|Could you give me aspirin?'],
+     ['¿Puede darme una aspirina?|¿Puedes darme una aspirina?', 'Can you give me an aspirin?|Could you give me an aspirin?|Can I have an aspirin?|Could I have an aspirin?|Can you give me aspirin?|Could you give me aspirin?'],
      ['Tome una pastilla con agua.', 'Take a pill with water.|Take one pill with water.|Take a tablet with water.|Take one tablet with water.|Take a pill with a glass of water.'],
      ['¿Necesito una receta para este antibiótico?', 'Do I need a prescription for this antibiotic?|Do I need a prescription to get this antibiotic?']],
     [['Quisiera una ___ para la espalda. (cream)', 'crema|jarabe|termómetro', 'I’d like a cream for my back.'], ['___ una pastilla con agua. (Take, to a stranger)', 'Tome|Toma|Tomar', 'Take a pill with water.'], ['Necesito algo ___ la tos.', 'para|por|en', 'I need something for the cough.']]),
