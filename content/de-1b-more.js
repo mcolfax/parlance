@@ -139,7 +139,7 @@ U('Shopping & clothes', 'A2', [
     [['anprobieren', 'to try on'], ['die Größe', 'size', 'f'], ['passen', 'to fit|to suit'], ['groß', 'big|large'], ['klein', 'small|little'], ['eng', 'tight|narrow'], ['weit', 'loose|wide', '', '-'], ['die Umkleidekabine', 'fitting room|changing room', 'f']],
     [['Kann ich das anprobieren?', 'Can I try this on?|Can I try that on?|May I try this on?|May I try that on?|Can I try it on?|May I try it on?'],
      ['Wo ist die Umkleidekabine?', 'Where is the fitting room?|Where’s the fitting room?|Where is the changing room?|Where’s the changing room?'],
-     ['Welche Größe haben Sie?', 'What size do you have?|What size are you?|Which size do you have?|What size do you wear?|What size do you take?'],
+     ['Welche Größe haben Sie?|Welche Größe hast du?', 'What size do you have?|What size are you?|Which size do you have?|What size do you wear?|What size do you take?'],
      ['Die Hose passt mir nicht.', 'The pants don’t fit me.|The pants do not fit me.|The trousers don’t fit me.|The trousers do not fit me.|The pants aren’t right for me.'],
      ['Der Pullover ist zu eng.', 'The sweater is too tight.|The jumper is too tight.|The pullover is too tight.']],
     [['Die Jacke passt ___.', 'mir|mich|ich', 'The jacket fits me.'], ['Ich probiere die Hose ___.', 'an|auf|aus', 'I’m trying on the pants.'], ['Welche ___ haben Sie?', 'Größe|groß|Preis', 'What size do you have?']]),
@@ -150,10 +150,10 @@ U('Shopping & clothes', 'A2', [
        ['Formal “your”', ['', 'm (der)', 'f (die)', 'n (das)'], [['subject', 'Ihr Preis', 'Ihre Rechnung', '**Ihr** Wechselgeld'], ['object', '**Ihren** Preis', 'Ihre Rechnung', 'Ihr Wechselgeld']]]]),
     [['bezahlen', 'to pay'], ['die Kasse', 'checkout|cash register|register', 'f'], ['die Karte', 'card', 'f'], ['das Bargeld', 'cash', 'n'], ['die Quittung', 'receipt', 'f'], ['die Tüte', 'plastic bag|shopping bag|carrier bag', 'f'], ['das Wechselgeld', 'change', 'n'], ['die Rechnung', 'bill|check|invoice', 'f']],
     [['Ich möchte bezahlen, bitte.|Ich möchte bitte bezahlen.', 'I would like to pay, please.|I’d like to pay, please.|I want to pay, please.|Please, I’d like to pay.|Please, I would like to pay.|I would like to pay.|I’d like to pay.'],
-     ['Zahlen Sie bar oder mit Karte?', 'Are you paying cash or by card?|Do you pay cash or by card?|Will you pay cash or by card?|Are you paying in cash or by card?|Are you paying with cash or card?|Do you pay in cash or with a card?|Are you paying cash or with a card?|Are you paying cash or with card?'],
+     ['Zahlen Sie bar oder mit Karte?|Zahlst du bar oder mit Karte?', 'Are you paying cash or by card?|Do you pay cash or by card?|Will you pay cash or by card?|Are you paying in cash or by card?|Are you paying with cash or card?|Do you pay in cash or with a card?|Are you paying cash or with a card?|Are you paying cash or with card?'],
      ['Kann ich mit Karte bezahlen?', 'Can I pay by card?|Can I pay with a card?|Can I pay with card?|May I pay by card?|May I pay with a card?|Can I pay with my card?'],
-     ['Hier ist Ihr Wechselgeld.', 'Here is your change.|Here’s your change.'],
-     ['Möchten Sie eine Quittung?', 'Would you like a receipt?|Do you want a receipt?|Would you like the receipt?']],
+     ['Hier ist Ihr Wechselgeld.|Hier ist dein Wechselgeld.', 'Here is your change.|Here’s your change.'],
+     ['Möchten Sie eine Quittung?|Möchtest du eine Quittung?', 'Would you like a receipt?|Do you want a receipt?|Would you like the receipt?']],
     [['Ich bezahle ___ Karte.', 'mit|bei|auf', 'I pay by card.'], ['Möchten Sie ___ Quittung?', 'eine|einen|ein', 'Would you like a receipt?'], ['Hier ist ___ Wechselgeld. (your, formal)', 'Ihr|Ihre|Ihren', 'Here is your change.']])
 ]),
 U('Plans & invitations', 'A2', [
