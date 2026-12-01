@@ -373,6 +373,24 @@ const Rig = (() => {
     return { keys: out, dur: t + 0.05 };
   }
 
+  /* a bird's parts, parsed once and copied for every rig of it: screens redraw often, and parsing the drawing each time was
+     most of the cost of a new bird */
+  const partsCache = new WeakMap();
+  function partsOf(c) {
+    let frag = partsCache.get(c);
+    if (frag) return frag;
+    let html = '<g class="rig-slots">';
+    for (const sl of c.slots){
+      html += '<g data-s="' + sl.id + '">';
+      for (const name in sl.parts) html += '<g data-a="' + name + '" style="display:none">' + sl.parts[name] + '</g>';
+      html += '</g>';
+    }
+    const box = document.createElementNS(NS, 'svg');
+    box.innerHTML = html + '</g><g class="rig-debug"></g>';
+    frag = document.createDocumentFragment(); frag.append(...box.childNodes);
+    partsCache.set(c, frag);
+    return frag;
+  }
   function create(def, opts = {}) {
     const c = compile(def);
     injectCSS(def);
@@ -384,13 +402,7 @@ const Rig = (() => {
     el.setAttribute('aria-hidden', 'true');
     if (opts.size){ el.setAttribute('width', opts.size); el.setAttribute('height', Math.round(opts.size * vb[3] / vb[2])); }
     el.style.setProperty('--rig-lw', f3(lineWidth(def, opts.size, vb)));
-    let html = '<g class="rig-slots">';
-    for (const sl of c.slots){
-      html += '<g data-s="' + sl.id + '">';
-      for (const name in sl.parts) html += '<g data-a="' + name + '" style="display:none">' + sl.parts[name] + '</g>';
-      html += '</g>';
-    }
-    el.innerHTML = html + '</g><g class="rig-debug"></g>';
+    el.append(partsOf(c).cloneNode(true));
     const slotsG = el.firstChild, debugG = el.lastChild;
     const sEls = Array.from(slotsG.children);
     const aEls = sEls.map(g => { const m = {}; for (const k of g.children) m[k.getAttribute('data-a')] = k; return m; });
