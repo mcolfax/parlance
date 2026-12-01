@@ -3162,8 +3162,11 @@ async function main(){
     for (let i = 0; i < 80 && ![...W5.w.document.querySelectorAll('.sheet h3')].some(x => x.textContent === 'Set a new password'); i++) await sleep(25);
     const pwSheet = [...W5.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Set a new password');
     ok(!!pwSheet && W5.E('Web.session.user.id') === uid, 'reset link signs in and asks for a new password');
-    if (pwSheet){ pwSheet.querySelector('input').value = 'a brand new password'; [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click(); await sleep(60); }
-    ok(sb.users.get(uid).password === 'a brand new password', 'new password saved');
+    if (pwSheet){ const save = () => [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click();
+      pwSheet.querySelector('input').value = 'a brand new password'; save(); await sleep(60);
+      ok(sb.users.get(uid).password !== 'a brand new password' && W5.w.document.querySelector('.sheet'), 'a new password that breaks the rule is refused, sheet stays open');
+      pwSheet.querySelector('input').value = 'A brand new password 2!'; save(); await sleep(60); }
+    ok(sb.users.get(uid).password === 'A brand new password 2!', 'new password saved');
     ok(!W5.errors.length, 'no page errors W5 ' + JSON.stringify(W5.errors.slice(0, 3)));
     W5.dom.window.close();
     // Home Screen: iPhone Safari gets the Share tip, the installed app doesn't, Chrome's install prompt becomes a button
