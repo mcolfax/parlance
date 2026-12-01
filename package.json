@@ -1,6 +1,7 @@
 {
   "name": "parlance",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "description": "Parlance: a German and Latin American Spanish course, published as a multi-file Claude artifact.",
   "scripts": {
     "test": "node dev/test.js index.html",
