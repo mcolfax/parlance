@@ -42,7 +42,7 @@ function ensureMascot(){
   const id = typeof S !== 'undefined' && S && S.settings && S.settings.mascot;
   if (!id || Bird.birds[id] || !MASCOTS[id] || ensureMascot.on === id) return;
   ensureMascot.on = id;
-  loadMascot(id).then(() => { ensureMascot.on = null; if (S.settings.mascot === id && !busy()) render(); },
+  loadMascot(id).then(() => { ensureMascot.on = null; if (S.settings.mascot === id) renderQuiet(); },
     () => setTimeout(() => { ensureMascot.on = null; }, 30000));   // offline: try again on a redraw a little later
 }
 function pipCSS(def){

@@ -31,7 +31,7 @@ function applyContentDocs(docs){
   setPacksFromDocs(docs);
   writeJSON(CONTENT_CACHE, docs);
   assembleCourse(); reindex();
-  if (!busy()) render();
+  renderQuiet();
   afterLiveConfig();
 }
 function startLive(db, user){
@@ -42,7 +42,7 @@ function startLive(db, user){
       snap => applyContentDocs(snap.docs.map(d => ({ ...d.data(), id: d.id }))),
       () => {});
   } catch (e) {}
-  if (user && user.isOwner) user.isOwner().then(o => { Live.owner = !!o; if (o && !busy()) render(); }).catch(() => {});
+  if (user && user.isOwner) user.isOwner().then(o => { Live.owner = !!o; if (o) renderQuiet(); }).catch(() => {});
   flushOutbox();
 }
 function afterLiveConfig(){ checkUpdateBanner(); maybeAnnounce(); }

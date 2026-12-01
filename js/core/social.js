@@ -112,7 +112,7 @@ async function socialPublish(force){
     await Remote.db.doc(cardPath(Remote.uid, secret)).set({ ...card, updatedAt: Date.now() });
     Social.lastCard = sig; Social.lastPut = Date.now();
     return true;
-  } catch (e){ if (e && e.code === 'invalid_argument'){ Social.blocked = true; if (!busy()) render(); } return false; }
+  } catch (e){ if (e && e.code === 'invalid_argument'){ Social.blocked = true; renderQuiet(); } return false; }
 }
 function socialTouch(){ if (!S.social.on || !socialOn()) return; clearTimeout(Social.timer); Social.timer = setTimeout(() => socialPublish(), 5000); }
 async function dropCard(secret){
@@ -171,7 +171,7 @@ function socialReconcile(){
   if (changed){ touch('social'); socialTouch(); }
   if (news.length){ sfx(news[0].startsWith('You won') ? 'badge' : 'quest'); toast(news[0]); }
   const sig = JSON.stringify(Social.cards) + JSON.stringify(S.social.duels);
-  if (sig !== Social.sig || changed){ Social.sig = sig; if (!busy()){ if (UI.tab === 'friends') render(); else renderTabs(); } }
+  if (sig !== Social.sig || changed){ Social.sig = sig; if (!busy()){ if (UI.tab === 'friends') renderQuiet(); else renderTabs(); } }
 }
 
 /* ----- duels ----- */

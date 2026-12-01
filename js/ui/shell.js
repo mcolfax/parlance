@@ -1,6 +1,6 @@
 "use strict";
 /* ===================== UI SHELL ===================== */
-const UI = { tab: 'learn', justDone: null, wordFilter: 'v', wordQuery: '', talkLevel: null, genLevel: null, genTopic: '', genBusy: false, genStatus: '', genCtl: null, open: new Set(), openLang: null, animate: true, helloAt: 0, scroll: {} };
+const UI = { tab: 'learn', justDone: null, wordFilter: 'v', wordQuery: '', talkLevel: null, genLevel: null, genTopic: '', genBusy: false, genStatus: '', genCtl: null, open: new Set(), openLang: null, animate: true, still: false, helloAt: 0, scroll: {} };
 function applyLang(){ document.documentElement.setAttribute('data-lang', S.settings.lang); }
 function setLang(lang){ if (S.settings.lang === lang) return; if (!langReady(lang)){ toast('Getting ' + LANGS[lang].name + ' ready…'); langLoad(lang).then(() => setLang(lang), () => langFailed(lang)); return; } S.settings.lang = lang; UI.talkLevel = null; UI.genLevel = null; UI.openLang = null; UI.scroll = {}; touchSettings(); applyLang(); if (recOn()) recIndex(lang); UI.animate = true; render(); window.scrollTo(0, 0); }
 function langFailed(lang){
@@ -66,13 +66,32 @@ function render(){
   ensureMascot();
   applyLang();
   closeGloss();
+  clearTimeout(Quiet.t); Quiet.t = 0;   // this redraw already has whatever a waiting quiet one would have shown
+  const animated = UI.animate;
+  if (animated) Quiet.at = Date.now() + QUIET_AFTER;
   const views = { learn: viewLearn, stories: viewStories, review: viewReview, talk: viewTalk, friends: viewFriends, me: viewMe };
   const v = (views[UI.tab] || viewLearn)();
-  if (UI.animate && !reduced()){ v.classList.add('enter'); [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 5))); }
+  if (animated && !reduced()){ v.classList.add('enter'); [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 5))); }
+  if (!animated && UI.still) v.classList.add('still');
   UI.animate = false;
   $('#app').replaceChildren(v);
   renderTabs();
   songSync();
+}
+/* A redraw nobody asked for: something arrived in the background (the account sync, the profile, live content, the
+   other languages). It must never look like the screen loading again, so redraws that come together become one, it
+   waits for an entrance that is still playing (the cards rising, the ring filling, the bird's hello), and the screen
+   it draws is still (.view.still in base.css), with the same bird on Learn if nothing about it changed. */
+const QUIET_AFTER = 1600;   // ms after an animated redraw; the longest entrance on a tab (a just-finished lesson's flash) is 1.6s
+const Quiet = { t: 0, at: 0 };
+function renderQuiet(){
+  if (Quiet.t) return;
+  Quiet.t = setTimeout(() => {
+    Quiet.t = 0;
+    if (busy()) return;
+    UI.still = true;
+    try { render(); } finally { UI.still = false; }
+  }, Math.max(0, Quiet.at - Date.now()));
 }
 
 

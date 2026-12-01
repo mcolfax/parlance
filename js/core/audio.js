@@ -2,7 +2,7 @@
 /* ===================== AUDIO: SPEECH & EFFECTS ===================== */
 const Voice = { list: [], unlocked: false, seq: 0, wait: 1500, hinted: false, lastError: '' };
 function loadVoices(){ try { Voice.list = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : []; } catch (e) { Voice.list = []; } }
-if ('speechSynthesis' in window){ loadVoices(); try { window.speechSynthesis.addEventListener('voiceschanged', () => { loadVoices(); if (typeof UI !== 'undefined' && typeof render === 'function' && UI.tab === 'me' && !busy()) render(); }); } catch (e) {} }
+if ('speechSynthesis' in window){ loadVoices(); try { window.speechSynthesis.addEventListener('voiceschanged', () => { loadVoices(); if (typeof UI !== 'undefined' && typeof renderQuiet === 'function' && UI.tab === 'me') renderQuiet(); }); } catch (e) {} }
 const BAD_VOICE = /eloquence|novelty|bad news|bells|bahh|boing|bubbles|cellos|whisper|zarvox|trinoids|wobble|organ|jester|superstar|good news|deranged|hysterical|pipe|albert|fred|junior|ralph|kathy|grandma|grandpa|rocko|shelley|reed|sandy|flo\b/i;
 function voicesFor(lang){ return Voice.list.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith(lang)).sort((a, b) => voiceScore(b, lang) - voiceScore(a, lang)); }
 function voiceScore(v, lang){
