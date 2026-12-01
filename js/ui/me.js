@@ -280,11 +280,24 @@ function openWebName(){
       catch (e){ toast(webSignInError(e)); return true; }
     } }]);
 }
+/* The web version's password rule. It must match Supabase → Authentication → Email (minimum length, and
+   lowercase, uppercase, digits and symbols), or people pass this check and are then turned down by the server. */
+const PASSWORD_RULE = 'Use 10 or more characters, with a capital letter, a small letter, a number and a symbol.';
+function passwordProblem(p){
+  const miss = [];
+  if (!/[a-z]/.test(p)) miss.push('a small letter');
+  if (!/[A-Z]/.test(p)) miss.push('a capital letter');
+  if (!/[0-9]/.test(p)) miss.push('a number');
+  if (!/[!@#$%^&*()_+\-=\[\]{};'\\:"|<>?,.\/`~]/.test(p)) miss.push('a symbol, like ! or ?');
+  const list = miss.length > 1 ? miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] : miss[0];
+  if (p.length < 10) return miss.length ? 'Use 10 or more characters, with ' + list + '.' : 'Make it 10 characters or more.';
+  return miss.length ? 'Add ' + list + '.' : '';
+}
 function openWebNewPassword(){
-  const input = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'New password (8 or more characters)', 'aria-label': 'New password' });
-  sheet('Set a new password', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'You’re signed in. Choose a new password for next time.'), input),
+  const input = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'New password (10 or more characters)', 'aria-label': 'New password' });
+  sheet('Set a new password', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'You’re signed in. Choose a new password for next time. ' + PASSWORD_RULE), input),
     [{ label: 'Not now' }, { label: 'Save password', primary: true, run: async () => {
-      if (input.value.length < 8){ toast('Choose a password with 8 or more characters'); return true; }
+      const why = passwordProblem(input.value); if (why){ toast(why); return true; }
       try { await webUpdateUser({ password: input.value }); toast('Password changed'); }
       catch (e){ toast(webSignInError(e)); return true; }
     } }]);
@@ -340,7 +353,7 @@ function webSignInError(e){
   const why = {
     invalid_credentials: 'That email and password don’t match. Try again, or create an account.',
     user_already_exists: 'There’s already an account with that email. Sign in instead.', email_exists: 'There’s already an account with that email. Sign in instead.',
-    weak_password: 'Choose a stronger password, 8 characters or more.', email_address_invalid: 'That email address doesn’t look right.',
+    weak_password: 'Choose a stronger password. ' + PASSWORD_RULE, email_address_invalid: 'That email address doesn’t look right.',
     email_not_confirmed: 'This account’s email hasn’t been confirmed yet, so it can’t sign in.', confirm: 'Your account was made, but its email needs confirming before you can sign in.',
     over_request_rate_limit: 'Too many tries. Wait a minute, then try again.', over_email_send_rate_limit: 'Too many tries. Wait a minute, then try again.',
     signup_disabled: 'New accounts are turned off right now.', email_address_not_authorized: 'New accounts aren’t open yet. Try again later.',
@@ -369,10 +382,11 @@ function openWebSignIn(mode){
   const emailOn = WEB.email !== false;
   const google = h('button', { class: 'btn ' + (emailOn ? 'btn-quiet' : 'btn-primary') + ' btn-wide', type: 'button', hidden: emailOn, onclick: () => { msg.textContent = 'Opening Google…'; saveLocal(); webGoogle(); } }, 'Continue with Google');
   const or = h('div', { class: 'web-or', hidden: true }, 'or use email');
-  const form = h('div', { class: 'field', hidden: !emailOn }, name, email, pass, go, forgot);
+  const rule = h('p', { class: 'small muted web-rule' }, PASSWORD_RULE);
+  const form = h('div', { class: 'field', hidden: !emailOn }, name, email, pass, rule, go, forgot);
   swap.hidden = !emailOn;
   const draw = () => {
-    name.hidden = !up; forgot.hidden = up; pass.autocomplete = up ? 'new-password' : 'current-password'; pass.placeholder = up ? 'Password (8 or more characters)' : 'Password';
+    name.hidden = !up; rule.hidden = !up; forgot.hidden = up; pass.autocomplete = up ? 'new-password' : 'current-password'; pass.placeholder = up ? 'Password (10 or more characters)' : 'Password';
     go.textContent = up ? 'Create account' : 'Sign in'; swap.textContent = up ? 'I already have an account' : 'New here? Create an account'; msg.textContent = '';
   };
   const submit = async () => {
@@ -380,7 +394,8 @@ function openWebSignIn(mode){
     const e = email.value.trim(), p = pass.value, n = name.value.trim();
     if (up && !n) return void (msg.textContent = 'Add your first name.');
     if (!/^\S+@\S+\.\S+$/.test(e)) return void (msg.textContent = 'Enter your email address.');
-    if (p.length < (up ? 8 : 1)) return void (msg.textContent = up ? 'Choose a password with 8 or more characters.' : 'Enter your password.');
+    if (!up && !p) return void (msg.textContent = 'Enter your password.');
+    if (up && passwordProblem(p)) return void (msg.textContent = passwordProblem(p));
     busy = true; go.disabled = true; go.classList.add('busy'); msg.textContent = '';
     try {
       if (up) await webSignUp(n, e, p); else await webSignIn(e, p);

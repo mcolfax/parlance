@@ -3081,9 +3081,12 @@ async function main(){
     btn('New here? Create an account').click();
     ok(!nameIn.hidden && btn('Create account'), 'create-account mode asks for a name');
     nameIn.value = 'Ana'; passIn.value = 'short'; btn('Create account').click(); await sleep(20);
-    ok(sh.querySelector('.web-msg').textContent.includes('8 or more'), 'password length checked');
+    ok(sh.querySelector('.web-msg').textContent.includes('10 or more') && shown(sh.querySelector('.web-rule')), 'password length checked, rule shown: ' + sh.querySelector('.web-msg').textContent);
+    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(20);
+    ok(sh.querySelector('.web-msg').textContent === 'Add a capital letter, a number and a symbol, like ! or ?.', 'password rule names what is missing: ' + sh.querySelector('.web-msg').textContent);
+    ok(W1.E("[passwordProblem('Short1!a'), passwordProblem('Correct-horse-9'), passwordProblem('correcthorse9!')].join('|')") === 'Make it 10 characters or more.||Add a capital letter.', 'passwordProblem matches the Supabase rule');
     let reloads = 0; W1.w.webReload = () => { reloads++; };
-    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(450);
+    passIn.value = 'Correct-horse-9'; btn('Create account').click(); await sleep(450);
     ok(reloads === 1 && sb.users.size === 1, 'account created, page reloads');
     const keep1 = storageOf(W1.w);
     ok(keep1['parlance.web.session'] && JSON.parse(keep1['parlance.v2']).langs.de.done['de-1-1'], 'session and progress kept in this browser');
