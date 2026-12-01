@@ -378,22 +378,33 @@ function mistakeEntries(lang){
   for (const [k, x] of Object.entries(S.langs[lang].miss)) if (x && x.ts > (+x.ok || 0)){ const r = resolveKey(k); if (r) out.push({ ...r, card: cardsFor(lang)[k] || { n: 0 }, at: x.ts }); }
   return out.sort((a, b) => b.at - a.at);
 }
-/* the rows of a lesson's forms tables (pronoun → form) that can be asked as "which form goes with …" */
+/* the rows of a lesson's forms tables (person → form) that can be asked as "which form goes with …".
+   Only two-column tables with no head are drilled. A note in brackets is not part of the answer ("nos sentimos (no change)").
+   Words every form in a table ends with (the participle in "he leído, has leído …", "a punto de") are shown after the
+   gap (post), so the question names its verb; the answer is the part that changes (slot). The whole form counts too. */
 function formDrills(lesson){
-  const out = [], clean = s => String(s).replace(/\*\*/g, '').trim();
+  const out = [], plain = s => String(s).replace(/\*\*/g, '').trim(), clean = s => plain(s).replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
   for (const t of (lesson.tip && lesson.tip.tables) || []){
-    if (t.head || t.rows.length < 4) continue;
-    const rows = t.rows.filter(r => r.length >= 2 && clean(r[0]) && clean(r[0]).length <= 16 && clean(r[1]) && clean(r[1]).length <= 24 && !/^[–—-]$/.test(clean(r[1])) && !/[\/,]/.test(clean(r[1])));
+    if (t.head || t.rows.length < 4 || t.rows.some(r => r.length !== 2)) continue;
+    const rows = t.rows.filter(r => plain(r[0]) && plain(r[0]).length <= 16 && clean(r[1]) && clean(r[1]).length <= 24 && !/^[–—-]$/.test(clean(r[1])) && !/[\/,]/.test(clean(r[1])));
     const forms = [...new Set(rows.map(r => clean(r[1])))];
     if (rows.length < 4 || forms.length < 4) continue;
-    for (const r of rows) out.push({ cap: clean(t.cap), label: clean(r[0]), form: clean(r[1]), pool: forms });
+    const post = formTail(forms), cut = f => post ? f.slice(0, f.length - post.length).trim() : f;
+    for (const r of rows){ const form = clean(r[1]); out.push({ cap: plain(t.cap), label: plain(r[0]), form, raw: plain(r[1]), slot: cut(form), post, pool: forms, slots: forms.map(cut) }); }
   }
   return out;
 }
+/* the words every form ends with, as long as each form keeps at least one word of its own ('' if none) */
+function formTail(forms){
+  const ws = forms.map(f => f.split(' ')); let n = 0;
+  while (ws.every(w => w.length > n + 1) && ws.every(w => w[w.length - 1 - n] === ws[0][ws[0].length - 1 - n])) n++;
+  return n ? ws[0].slice(-n).join(' ') : '';
+}
 function formEx(lesson, d){
-  const typed = LEVELS.indexOf(lesson.level) >= 2;
-  return { id: ++EXID, type: 'form', lang: lesson.lang, lesson, kind: 'f', mode: typed ? 'type' : 'mc', cap: d.cap, label: d.label, correct: d.form,
-    options: typed ? null : shuffle([d.form, ...shuffle(d.pool.filter(f => f !== d.form)).slice(0, 3)]), accepted: [d.form], ansLang: lesson.lang,
+  const typed = LEVELS.indexOf(lesson.level) >= 2, slot = d.slot || d.form, slots = d.slots || d.pool;
+  return { id: ++EXID, type: 'form', lang: lesson.lang, lesson, kind: 'f', mode: typed ? 'type' : 'mc', cap: d.cap, label: d.label, correct: slot, full: d.form, post: d.post || '',
+    options: typed ? null : shuffle([slot, ...shuffle(slots.filter(f => f !== slot)).slice(0, 3)]),
+    accepted: [...new Set([slot, d.form, d.raw].filter(Boolean))], ansLang: lesson.lang,
     item: { t: d.form, alt: [], e: [d.cap + ' · ' + d.label], g: null } };
 }
 /* article practice: a noun from a finished lesson, asked without its article */
@@ -510,6 +521,19 @@ function convoSession(lang){
   const out = []; let r = 0, o = 0;
   while (r < replies.length || o < orders.length){ for (let k = 0; k < 2 && r < replies.length; k++) out.push(replies[r++]); if (o < orders.length) out.push(orders[o++]); }
   return out;
+}
+/* Listening practice: learned phrases heard, not read. Alternates "hear it, pick the meaning" with "write what you hear"
+   (word tiles below LISTEN_PRACTICE.typeFrom, the keyboard from there up). Phrases you missed before come first. */
+function listenPracticePool(lang){ return learnedEntries(lang, 's').filter(e => e.lesson && e.item && e.item.t && e.item.e && e.item.e.length); }
+function listenPracticeSession(lang){
+  const miss = S.langs[lang].miss || {}, hot = e => { const x = miss[e.key]; return x && x.ts > (+x.ok || 0) ? 1 : 0; };
+  const pick = shuffle(listenPracticePool(lang)).sort((a, b) => hot(b) - hot(a)).slice(0, LISTEN_PRACTICE.questions);
+  const typeAt = LEVELS.indexOf(LISTEN_PRACTICE.typeFrom);
+  return shuffle(pick).map((e, n) => {
+    const ex = makeEx(n % 2 ? 'listen' : 'listen-mc', e.lesson, 's', e.i);
+    if (ex.type === 'listen' && LEVELS.indexOf(e.lesson.level) >= typeAt) ex.mode = 'type';
+    return ex;
+  });
 }
 /* a short test over one unit: a mix of its words, phrases, blanks and forms, favouring what you got wrong */
 function buildCheckpoint(unit){
@@ -676,7 +700,7 @@ function evaluate(ex, value){
   }
 }
 /* the lesson's main answer in the language being typed, in the forms that count as the same answer */
-function mainForms(ex){ return ex.ansLang === 'en' ? englishVariants({ e: ex.item.e.slice(0, 1), g: ex.item.g }) : [ex.item.t]; }
+function mainForms(ex){ if (ex.type === 'form') return ex.accepted || [ex.correct]; return ex.ansLang === 'en' ? englishVariants({ e: ex.item.e.slice(0, 1), g: ex.item.g }) : [ex.item.t]; }
 function heardNote(heard, answer, lang){
   const d = answerDiff(heard, answer, lang);
   return (d.caught >= d.total ? 'Every word came through' : 'We caught ' + d.caught + ' of ' + d.total + ' words') + ', so it counts. Play it once more and compare.';

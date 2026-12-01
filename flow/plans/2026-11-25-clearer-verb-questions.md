@@ -1,7 +1,7 @@
 # Clearer verb questions: form questions say which verb they want, and fairer answer checking
 
 - **Cycle:** 2026-11-25
-- **Status:** approved
+- **Status:** shipped (4.55.0)
 - **Release:** 4.55.0 (minor: form questions change how they ask; new accepted answers)
 - **Base:** `main` at af55168 (4.54.1)
 - **Proposals built:** none (no pending or approved learner proposals cover this). The release answers web notes directly; the orchestrator closes them with `node dev/feedback.js close 4.55.0 "…" --notes …` (see "Closing the loop").
@@ -335,5 +335,5 @@ Left open: fmwplin98p0qc (listening, R-75), fmwplez30rpbm (tutor in Claude, R-76
 
 ## Outcome
 
-- **Shipped:** | **Dropped:** | **Escalated:**
-- **Notes for the next cycle:**
+- **Shipped:** 4.55.0 on 2026-11-29 (WP1, WP2-es, WP2-de, WP2-it, integration; reviewer SHIP first round; release-note wording smoothed per the reviewer) | **Dropped:** none | **Escalated:** none
+- **Notes for the next cycle:** 15 web notes thanked. 61 voice lines (de 29, es 22, it 10) unrecorded: this environment's `dev/voices.js` failed with "fetch failed", handed to a one-off Parlance voices task. Four agents running `npm test` at once in one 8 GB container got OOM-killed repeatedly: stagger test runs of parallel packages. Reviewer suggestions are roadmap R-78 to R-80.
