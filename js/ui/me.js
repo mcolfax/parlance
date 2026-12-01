@@ -242,7 +242,7 @@ function audioResultText(r, lang){
 async function showBackup(){
   const code = await makeBackupCode();
   const ta = h('textarea', { class: 'input code', readonly: true, rows: '5' }, code);
-  sheet('Your backup code', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'This code holds all your progress in both languages. Keep it somewhere safe, then paste it into Restore on any device.'), ta),
+  sheet('Your backup code', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'This code holds your progress in every language. Keep it somewhere safe, then paste it into Me → Restore on any device. It also moves your progress ' + (Web.on ? 'to Parlance in Claude' : 'to Parlance on the web') + ' (your friends stay here).'), ta),
     [{ label: 'Close' }, { label: 'Copy code', primary: true, run: () => { try { navigator.clipboard.writeText(code).then(() => toast('Backup code copied'), () => { ta.select(); toast('Select the code and copy it'); }); } catch (e) { ta.select(); } return true; } }]);
 }
 async function downloadBackup(){
@@ -253,7 +253,7 @@ async function downloadBackup(){
 function restoreBackup(){
   const ta = h('textarea', { class: 'input code', rows: '5', 'aria-label': 'Backup code', placeholder: 'Paste your backup code' });
   const file = h('input', { type: 'file', accept: '.txt,.json,text/plain,application/json', class: 'input', 'aria-label': 'Backup file', onchange: e => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { ta.value = String(rd.result || ''); }; rd.readAsText(f); } });
-  sheet('Restore progress', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'Paste a backup code or choose a backup file. It’s merged with what’s here, so nothing you’ve done on this device is lost.'), ta, file),
+  sheet('Restore progress', h('div', { class: 'field' }, h('p', { class: 'small muted' }, 'Paste a backup code or choose a backup file, from this device, another one, or ' + (Web.on ? 'Parlance in Claude' : 'Parlance on the web') + '. It’s merged with what’s here, so nothing you’ve done on this device is lost.'), ta, file),
     [{ label: 'Cancel' }, { label: 'Restore', primary: true, run: async () => {
       let d; try { d = await readBackup(ta.value); } catch (e) { toast('That code doesn’t look right. Check it and try again.'); return true; }
       const st = d && d.state ? d.state : d;
