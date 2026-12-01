@@ -24,5 +24,5 @@ The theme song, "ABC Adventure", is in `media/`.
 ## License
 
 - **Code:** MIT. See [`LICENSE`](LICENSE).
-- **Art, the birds and the course content:** CC BY-NC 4.0, so you can share and adapt them for non-commercial use, with credit. See [`LICENSE-ART.md`](LICENSE-ART.md) for exactly which files that covers.
-- **Not covered by either license:** the fonts (SIL Open Font License, in `media/fonts/`) and the theme song (all rights reserved).
+- **Art, the birds, the theme song and the course content:** CC BY-NC 4.0, so you can share and adapt them for non-commercial use, with credit. See [`LICENSE-ART.md`](LICENSE-ART.md) for exactly which files that covers.
+- **Fonts:** Fredoka and Nunito keep their own SIL Open Font License (in `media/fonts/`).
