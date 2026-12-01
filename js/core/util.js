@@ -38,8 +38,9 @@ function busy(){ return !!(Run.active || Talk.open || Onb.open || Story.open || 
 /* little particle bursts for right answers, pairs, chests */
 function burst(x, y, opts = {}){
   if (reduced() || !document.body) return;
-  const n = opts.n || 12; const cs = getComputedStyle(document.documentElement);
-  const colors = (opts.vars || ['--line', '--gold', '--ok', '--die', '--der']).map(v => cs.getPropertyValue(v).trim() || '#999');
+  // the sparks take the tokens themselves: reading them back with getComputedStyle cost a style pass on every right answer
+  const n = opts.n || 12;
+  const colors = (opts.vars || ['--line', '--gold', '--ok', '--die', '--der']).map(v => 'var(' + v + ',var(--muted))');
   for (let i = 0; i < n; i++){
     const p = document.createElement('i'); p.className = 'spark-p' + (i % 3 === 0 ? ' sq' : '');
     const a = (Math.PI * 2 * i) / n + Math.random() * 0.5; const d = (opts.dist || 48) * (0.6 + Math.random() * 0.7);

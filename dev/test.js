@@ -2059,10 +2059,16 @@ async function main(){
     footBtn('Continue').click();
     return 'next';
   }
+  /* the player's pauses (a matched set settling, a line read aloud) are for people: while a test plays a session,
+     the page's timers fire at once, and its clock goes back to normal after */
   async function finishCurrent(){
+    const st = w.setTimeout; w.setTimeout = (f, ms, ...a) => st(f, 0, ...a);
+    try { await playCurrent(); } finally { w.setTimeout = st; }
+  }
+  async function playCurrent(){
     let guard = 0;
     while (Run().active && !Run().finished && guard++ < 220){
-      if (answerCurrent() === 'wait'){ await sleep(320); const c = footBtn('Continue'); ok(!!c, 'match feedback'); if (c) c.click(); }
+      if (answerCurrent() === 'wait'){ let c; for (let i = 0; i < 100 && !(c = footBtn('Continue')); i++) await sleep(10); ok(!!c, 'match feedback'); if (c) c.click(); }
     }
   }
   for (const lang of LANG_IDS){
