@@ -139,6 +139,10 @@ function startConvo(){
   if (q.length < CONVO.min){ toast('Read a story first, then practice its conversations here.'); return; }
   beginSession('convo', lang, q);
 }
+function startListenPractice(){
+  const lang = S.settings.lang; if (listenPracticePool(lang).length < LISTEN_PRACTICE.min) return;
+  beginSession('listening', lang, listenPracticeSession(lang));
+}
 function startCheckpoint(u, testOut, lang0){
   const lang = lang0 || S.settings.lang; if (!unitDone(lang, u) && !testOut) return;
   beginSession('checkpoint', lang, buildCheckpoint(u), { unit: u, testOut: !!testOut });
@@ -435,7 +439,7 @@ const RENDER = {
   },
   'listen-mc'(ex, api){
     if (S.settings.autoplay) speak(ex.item.t, ex.lang);
-    const big = speakBtn(ex.item.t, ex.lang, 'Play the word'); big.classList.add('big');
+    const big = speakBtn(ex.item.t, ex.lang, ex.kind === 's' ? 'Play the sentence' : 'Play the word'); big.classList.add('big');
     return h('div', { class: 'ex' }, qLabel('Listen, then choose the meaning'),
       h('div', { class: 'listen-wrap' }, big, slowBtn(ex.item.t, ex.lang)),
       options(ex.options, o => { api.set(o); api.ready(true); }));
@@ -662,7 +666,7 @@ function finishRun(){
     bumpQuest('reviews', uniq.length);
   } else {
     xp += XP.review; title = uniq.length + ' ' + plural(uniq.length, 'item') + ' ' + (Run.mode === 'review' ? 'reviewed' : Run.mode === 'mistakes' ? 'fixed up' : 'practiced');
-    top = Run.mode === 'review' ? 'Review complete' : Run.mode === 'mistakes' ? 'Mistakes practiced' : Run.mode === 'forms' ? 'Forms practiced' : Run.mode === 'genders' ? 'Articles practiced' : Run.mode === 'convo' ? 'Conversation practiced' : 'Practice complete';
+    top = Run.mode === 'review' ? 'Review complete' : Run.mode === 'mistakes' ? 'Mistakes practiced' : Run.mode === 'forms' ? 'Forms practiced' : Run.mode === 'genders' ? 'Articles practiced' : Run.mode === 'convo' ? 'Conversation practiced' : Run.mode === 'listening' ? 'Listening practiced' : 'Practice complete';
     bumpQuest('reviews', uniq.length);
   }
   bumpQuest('combo', Run.bestCombo, true);

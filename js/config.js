@@ -3,7 +3,7 @@
    One place for version, release notes, languages, levels, the XP economy, quests, badges and
    Talk scenarios. Change a value here and it applies everywhere.
    ====================================================== */
-const APP_VERSION = '4.55.0';
+const APP_VERSION = '4.56.0';
 /* The languages Parlance teaches, in the order Learn and Me list them. Every per-language loop, saved slice and database
    path is built from this list, so a new language starts here (then LANGS, MEDIA.voice, SCENARIOS and CAST below). */
 const LANG_IDS = ['de', 'es', 'it'];
@@ -15,6 +15,9 @@ const SCHEMA_VERSION = 12;         // bump when the saved-state shape changes; a
    password-reset links, so it's Google only. The email code is all still there; set it to true to bring it back. */
 const WEB = { url: 'https://ibrweunxigetiazzuwiz.supabase.co', key: 'sb_publishable_bdrqx8iqQtN2iZqi5t_K2A_RKP7Mvg7', poll: 60000, email: false };
 const RELEASES = [
+  { v: '4.56.0', date: '2026-12-01', title: 'Listening practice', notes: [
+    'New in Review → More practice: Listening. You hear phrases you’ve learned and answer without seeing them, picking what they mean or writing what you hear (on the keyboard from B1). Recorded voices, no microphone needed.',
+  ] },
   { v: '4.55.0', date: '2026-11-29', title: 'Clearer verb questions', notes: [
     'Verb form questions now show the rest of the phrase around the gap (tú ___ leído), so you always know which verb they want. Notes like “(no change)” are no longer part of the answer.',
     'Fairer answer checking: contractions without the apostrophe (dont, wouldnt) count, and so does él or tú typed without its accent; and where the English “you” could be formal or informal, both forms count.',
@@ -359,6 +362,9 @@ const SPOT = { levels: ['B2', 'C1', 'C2'], skip: [
 ] };
 /* Listen hands-free (Review) and Listen first (Stories): items per session, the fewest learned items to offer it, and the pauses in ms */
 const LISTEN = { max: 20, min: 6, gapSay: 1800, gapReveal: 1200, gapNext: 1500, storyGap: 700 };
+/* Listening practice (Review → More practice): questions per session, the fewest learned phrases to offer it,
+   and the level from which "write what you hear" starts on the keyboard instead of word tiles */
+const LISTEN_PRACTICE = { questions: 10, min: 6, typeFrom: 'B1' };
 const PLACEMENT = { perLevel: 5, pass: 3 };
 /* Friends (js/core/social.js, js/ui/friends.js). Friends must use the same home: the Claude artifact and the web version
    keep separate databases. links: where an invite sends people. duel: days a duel runs. answer: days a challenge waits

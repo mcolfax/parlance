@@ -522,6 +522,19 @@ function convoSession(lang){
   while (r < replies.length || o < orders.length){ for (let k = 0; k < 2 && r < replies.length; k++) out.push(replies[r++]); if (o < orders.length) out.push(orders[o++]); }
   return out;
 }
+/* Listening practice: learned phrases heard, not read. Alternates "hear it, pick the meaning" with "write what you hear"
+   (word tiles below LISTEN_PRACTICE.typeFrom, the keyboard from there up). Phrases you missed before come first. */
+function listenPracticePool(lang){ return learnedEntries(lang, 's').filter(e => e.lesson && e.item && e.item.t && e.item.e && e.item.e.length); }
+function listenPracticeSession(lang){
+  const miss = S.langs[lang].miss || {}, hot = e => { const x = miss[e.key]; return x && x.ts > (+x.ok || 0) ? 1 : 0; };
+  const pick = shuffle(listenPracticePool(lang)).sort((a, b) => hot(b) - hot(a)).slice(0, LISTEN_PRACTICE.questions);
+  const typeAt = LEVELS.indexOf(LISTEN_PRACTICE.typeFrom);
+  return shuffle(pick).map((e, n) => {
+    const ex = makeEx(n % 2 ? 'listen' : 'listen-mc', e.lesson, 's', e.i);
+    if (ex.type === 'listen' && LEVELS.indexOf(e.lesson.level) >= typeAt) ex.mode = 'type';
+    return ex;
+  });
+}
 /* a short test over one unit: a mix of its words, phrases, blanks and forms, favouring what you got wrong */
 function buildCheckpoint(unit){
   const typed = LEVELS.indexOf(unit.level) >= 2, lang = unit.lessons[0].lang, miss = S.langs[lang].miss;
