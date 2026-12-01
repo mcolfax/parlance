@@ -42,7 +42,7 @@ function bootNotes(tries = 0){
 /* every language has arrived: the Me and Friends screens read all of them, so they draw again; the debugging hooks appear last,
    so tools and tests that wait for them see the whole course */
 function afterAllLangs(){
-  if ((UI.tab === 'me' || UI.tab === 'friends') && !busy()) render();
+  if (UI.tab === 'me' || UI.tab === 'friends') renderQuiet();
   window.__parlance = { APP_VERSION, picFor, picQuiz, PIC_EX, lexToks, ARTICLES, articlesFor, blankSaid, COURSE, STORIES, CAST, BADGES, QUESTS, Packs, Live, buildLesson, glossLookup, checkBadges, questIds, mergeDays, mergeBadges, evaluate, check, answerDiff, closestAnswer, norm, fold, englishVariants, tileTokens, reviewEx, streakInfo, srsUpdate, sanitizeLesson, speechScore, mergeLang, mergeCore, mergeGen, mergeWhole, makeBackupCode, readBackup, defaultState, mergeState, itemKey, resolveKey, migrateCardKeys, validatePack, applyContentDocs, allStories, filmActors, voiceLines, recKey, get S(){ return S; }, set S(v){ S = v; } };
 }
 loadCachedContent();

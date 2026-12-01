@@ -2059,10 +2059,16 @@ async function main(){
     footBtn('Continue').click();
     return 'next';
   }
+  /* the player's pauses (a matched set settling, a line read aloud) are for people: while a test plays a session,
+     the page's timers fire at once, and its clock goes back to normal after */
   async function finishCurrent(){
+    const st = w.setTimeout; w.setTimeout = (f, ms, ...a) => st(f, 0, ...a);
+    try { await playCurrent(); } finally { w.setTimeout = st; }
+  }
+  async function playCurrent(){
     let guard = 0;
     while (Run().active && !Run().finished && guard++ < 220){
-      if (answerCurrent() === 'wait'){ await sleep(320); const c = footBtn('Continue'); ok(!!c, 'match feedback'); if (c) c.click(); }
+      if (answerCurrent() === 'wait'){ let c; for (let i = 0; i < 100 && !(c = footBtn('Continue')); i++) await sleep(10); ok(!!c, 'match feedback'); if (c) c.click(); }
     }
   }
   for (const lang of LANG_IDS){
@@ -2150,6 +2156,25 @@ async function main(){
       await finishCurrent();
       ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Articles practiced'), lang + ' article practice finishes');
       ok(JSON.stringify(P.S.langs[lang].cards) + JSON.stringify(P.S.langs[lang].miss) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' article practice changes no review card or mistake, and earns practice XP');
+      footBtn('Continue').click();
+    }
+    { /* listening practice from the Review tab: learned phrases heard, not read; no review card moves */
+      const lisBtn = () => w.document.querySelector('#app [data-practice="listening"]');
+      const cards = P.S.langs[lang].cards, saved = { ...cards }, six = E('listenPracticePool(S.settings.lang).slice(0, 6).map(e => e.key)');
+      ok(six.length === 6, lang + ' a learner with phrases has enough for listening practice');
+      for (const k of Object.keys(cards)) delete cards[k];
+      for (const k of six.slice(0, 5)) cards[k] = saved[k]; E('UI.tab="review"; render()'); ok(!lisBtn(), lang + ' five phrases are not enough for listening practice');
+      cards[six[5]] = saved[six[5]]; E('render()'); ok(!!lisBtn() && lisBtn().textContent.includes('Hear it, then answer'), lang + ' six phrases bring listening practice');
+      Object.assign(cards, saved); E('render()');
+      const before = JSON.stringify(P.S.langs[lang].cards), xp0 = P.S.langs[lang].xp || 0;
+      lisBtn().click();
+      const q = Run().queue, ov = () => w.document.querySelector('.overlay:not(.out)');
+      ok(Run().mode === 'listening' && q.length === Math.min(10, E('listenPracticePool(S.settings.lang).length')) && q.every(x => x.kind === 's' && (x.type === 'listen' || x.type === 'listen-mc')) && q.some(x => x.type === 'listen') && q.some(x => x.type === 'listen-mc'), lang + ' listening practice mixes hearing a phrase for its meaning and writing what you hear');
+      ok(q.filter(x => x.type === 'listen').every(x => (x.mode === 'type') === (E('LEVELS').indexOf(x.lesson.level) >= E('LEVELS').indexOf('B1'))), lang + ' writing what you hear uses the keyboard from B1, word tiles below');
+      ok(!ov().querySelector('.prompt') && !ov().querySelector('.ex').textContent.includes(Run().cur.item.t), lang + ' the phrase is heard, not shown');
+      await finishCurrent();
+      ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Listening practiced'), lang + ' listening practice finishes');
+      ok(JSON.stringify(P.S.langs[lang].cards) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' listening practice moves no review card and earns practice XP');
       footBtn('Continue').click();
     }
     for (const tab of ['learn', 'stories', 'review', 'talk', 'friends', 'me']){ E('UI.tab=' + JSON.stringify(tab) + '; render()'); ok(w.document.querySelector('#app').children.length > 0, 'tab ' + tab); }

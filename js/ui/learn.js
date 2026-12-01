@@ -65,11 +65,15 @@ function heroCard(){
   // Pip waves hello and mouths its line when you come to Learn, and through the redraws right after (sync, profile), not on every redraw
   if (UI.animate) UI.helloAt = Date.now();
   const arriving = Date.now() - UI.helloAt < 1500;
+  // a background redraw keeps the bird that is already here (mid-wave, bubble up) unless what it shows has changed
+  const key = mascotDef().id + '|' + mood + '|' + say, kept = UI.still ? document.querySelector('#app .hero-pip') : null;
+  const bird = kept && kept.dataset.key === key ? kept : pip(mood, 80, { cls: 'hero-pip', say, mouth: arriving && mood !== 'sleep', wave: arriving && mood === 'happy' });
+  bird.dataset.key = key;
   return h('section', { class: 'hero' },
     h('div', { class: 'hero-art', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
     h('div', { class: 'hero-top' },
       h('div', { class: 'grow' }, h('span', { class: 'eyebrow' }, 'Next stop · ' + nx.level + ' ' + LEVEL_NAME[nx.level]), h('h2', null, nx.title), h('p', { class: 'muted' }, where + ' · about ' + minutesFor(nx) + ' min')),
-      pip(mood, 80, { cls: 'hero-pip', say, mouth: arriving && mood !== 'sleep', wave: arriving && mood === 'happy' })),
+      bird),
     h('button', { class: 'btn btn-primary btn-wide shine', type: 'button', onclick: () => startLesson(nx.id) }, started ? 'Continue' : 'Start your first lesson'),
     fresh ? h('button', { class: 'linkish small', type: 'button', onclick: () => confirmTestOut(nu) }, 'Know this unit already? Test out') : null);
 }

@@ -4,14 +4,14 @@ const AI = { sample: null, ready: false, denied: false };
 const DL = { save: null };
 const Me = { name: '', avatar: '' };
 async function initCaps(){
-  if (!window.claude || typeof window.claude.use !== 'function'){ AI.ready = true; render(); return; }
+  if (!window.claude || typeof window.claude.use !== 'function'){ AI.ready = true; renderQuiet(); return; }
   try { AI.sample = await window.claude.use('sample'); } catch (e) { AI.sample = null; }
   AI.ready = true;
   try { DL.save = await window.claude.use('downloads'); } catch (e) { DL.save = null; }
-  if (!busy()) render();
+  renderQuiet();
 }
 async function loadProfile(user){
-  try { const me = await user.me(); Me.name = (me.name || '').trim(); Me.avatar = me.avatarUrl || ''; if (!busy()) render(); } catch (e) {}
+  try { const me = await user.me(); Me.name = (me.name || '').trim(); Me.avatar = me.avatarUrl || ''; renderQuiet(); } catch (e) {}
 }
 function firstName(){ return Me.name ? Me.name.split(/\s+/)[0] : ''; }
 function aiOn(){ return !!AI.sample && !AI.denied; }

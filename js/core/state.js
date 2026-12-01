@@ -264,7 +264,7 @@ async function syncNow(full){
       saveLocal(); reindex();
       if (typeof socialAfterSync === 'function') socialAfterSync();
       if (Onb.open && !Onb.replay && S.settings.onboarded){ Onb.open = false; closeOverlay(); UI.animate = true; render(); toast('Welcome back. Your progress is synced.'); }
-      else if (!busy()) render();
+      else renderQuiet();
     }
     if (Remote.again){ Remote.again = false; setTimeout(() => syncNow(), 400); }
     else if (Remote.dirty.size && Remote.status === 'error'){ clearTimeout(Remote.timer); Remote.timer = setTimeout(() => syncNow(), 8000); }
