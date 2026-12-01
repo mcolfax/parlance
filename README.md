@@ -14,3 +14,15 @@ npm run preview   # http://127.0.0.1:8765/_preview.html
 ```
 
 The theme song, "ABC Adventure", is in `media/`.
+
+## Running your own copy
+
+- **The tutor features need Claude.** Talk, lessons on demand, tutor grading and Studio synthesis only work in the Claude artifact. Everything else runs as a plain web page.
+- **Use your own database.** `WEB` in `js/config.js` points at Parlance's own Supabase project. For your copy, create your own project, run `dev/supabase.sql` in it, and put your project's URL and publishable key in `WEB`.
+- **Recorded voices** are made by `dev/voices.js` with your own Google Text-to-Speech key. Without recordings, the app uses the device's voice.
+
+## License
+
+- **Code:** MIT. See [`LICENSE`](LICENSE).
+- **Art, the birds, the theme song and the course content:** CC BY-NC 4.0, so you can share and adapt them for non-commercial use, with credit. See [`LICENSE-ART.md`](LICENSE-ART.md) for exactly which files that covers.
+- **Fonts:** Fredoka and Nunito keep their own SIL Open Font License (in `media/fonts/`).
