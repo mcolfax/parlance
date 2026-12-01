@@ -151,7 +151,1623 @@ function fakeSupabase(store, opts = {}){
 }
 function storageOf(w){ const o = {}; for (let i = 0; i < w.localStorage.length; i++){ const k = w.localStorage.key(i); o[k] = w.localStorage.getItem(k); } return o; }
 
+/* ---------- the suite runs in four parts at once ----------
+   Most of its time is playing every lesson of every language through the page. The first language plays on the page the
+   tests started with; each other language plays in a process of its own, on a copy of that page's saved state taken at
+   the same moment, and its progress comes back the way a backup restore brings it (then the badges are checked, as after
+   a restore). Sections 5 onward make their own pages, so they run in a fourth process from the start. Every check runs
+   exactly once either way: node dev/test.js index.html --serial runs it all in one process, as it used to. */
+const os = require('os');
+const ROLE = process.env.PARLANCE_TEST_ROLE || '';   // '' is the whole suite; 'lang:es' and 'later' are parts it starts
+const SERIAL = process.argv.includes('--serial');
+function spawnPart(role, env = {}){
+  return new Promise(res => {
+    const ch = require('child_process').spawn(process.execPath, [...process.execArgv, __filename, INDEX], { env: { ...process.env, ...env, PARLANCE_TEST_ROLE: role }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const tag = '[' + role.replace('lang:', '') + '] ';
+    let buf = '', result = null;
+    ch.stdout.setEncoding('utf8');
+    ch.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0){ const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.startsWith('@@PART ')) result = JSON.parse(line.slice(7)); else console.log(tag + line); } });
+    ch.on('close', code => {
+      if (!result){ result = { passes: 0, fails: 1, errors: [] }; console.log('FAIL: the ' + role + ' part stopped before it finished (exit ' + code + ')'); }
+      passes += result.passes; fails += result.fails; res(result);
+    });
+  });
+}
+/* a part of the suite, run in its own process by the whole suite */
+async function part(){
+  let out = { errors: [] };
+  if (ROLE === 'later'){
+    const A = await makeDom(); A.P.S.settings.onboarded = true; A.dom.window.close();   // as the whole suite leaves its first page
+    await laterSections(A);
+  } else {
+    const lang = ROLE.slice(5), storage = JSON.parse(fs.readFileSync(process.env.PARLANCE_TEST_SEED, 'utf8'));
+    const A = await makeDom({ storage });
+    await playLanguage(A, lang);
+    const file = process.env.PARLANCE_TEST_SEED + '.' + lang;
+    fs.writeFileSync(file, JSON.stringify(A.P.S));
+    out = { errors: A.errors, state: file };
+    A.dom.window.close();
+  }
+  console.log('@@PART ' + JSON.stringify({ passes, fails, ...out }));
+  process.exit(0);
+}
+function storageOf(X){ const s = X.w.localStorage, o = {}; for (let i = 0; i < s.length; i++){ const k = s.key(i); o[k] = s.getItem(k); } return o; }
+
+/* the lesson player, driven by hand */
+function driver(A){
+  const P = A.P;
+  const w = A.w, E = A.E;
+  const Run = () => E('Run');
+  const footBtn = label => [...w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === label);
+  function answerCurrent(){
+    const ex = Run().cur;
+    if (ex.type === 'teach'){ footBtn('Continue').click(); return 'next'; }
+    if (ex.type === 'match'){
+      const opts = [...w.document.querySelectorAll('.overlay:not(.out) .match .opt')];
+      const left = opts.filter((_, i) => i % 2 === 0), right = opts.filter((_, i) => i % 2 === 1);
+      for (const it of ex.items){ const L = left.find(b => b.textContent === it.t); const R = right.find(b => b.textContent === it.e[0]); ok(L && R, 'match buttons ' + it.t); L.click(); R.click(); }
+      return 'wait';
+    }
+    let ans;
+    switch (ex.type){
+      case 'type-t2e': case 'type-e2t': case 'pic-type': case 'speak': ans = ex.accepted[0]; break;
+      case 'bank-e2t': case 'listen': ans = P.tileTokens(ex.item.t).join(' '); break;
+      case 'bank-t2e': ans = P.tileTokens(ex.item.e[0]).join(' '); break;
+      default: ans = ex.correct;
+    }
+    const R = Run(); R.value = ans; R.canCheck = true;
+    E('doCheck()');
+    const foot = w.document.querySelector('.overlay:not(.out) .ov-foot');
+    ok(foot.classList.contains('ok'), 'UI accepted ' + ex.type + ' ' + ans + ' foot=' + foot.className + ' txt=' + foot.textContent.slice(0, 90));
+    footBtn('Continue').click();
+    return 'next';
+  }
+  /* the player's pauses (a matched set settling, a line read aloud) are for people: while a test plays a session,
+     the page's timers fire at once, and its clock goes back to normal after */
+  async function finishCurrent(){
+    const st = w.setTimeout; w.setTimeout = (f, ms, ...a) => st(f, 0, ...a);
+    try { await playCurrent(); } finally { w.setTimeout = st; }
+  }
+  async function playCurrent(){
+    let guard = 0;
+    while (Run().active && !Run().finished && guard++ < 220){
+      if (answerCurrent() === 'wait'){ let c; for (let i = 0; i < 100 && !(c = footBtn('Continue')); i++) await sleep(10); ok(!!c, 'match feedback'); if (c) c.click(); }
+    }
+  }
+  return { w, E, Run, footBtn, answerCurrent, finishCurrent };
+}
+/* ---------- 4. drive the UI through every lesson of one language ---------- */
+async function playLanguage(A, lang){
+  const P = A.P, { w, E, Run, footBtn, finishCurrent } = driver(A);
+  E('S.settings.lang=' + JSON.stringify(lang) + ';render()');
+  for (const u of P.COURSE[lang].units) for (const l of u.lessons){
+    E('startLesson(' + JSON.stringify(l.id) + ')');
+    const start = footBtn('Start lesson'); ok(!!start, 'intro ' + l.id); start.click();
+    await finishCurrent();
+    ok(Run().finished, 'finished ' + l.id);
+    ok(!!P.S.langs[lang].done[l.id], 'done ' + l.id);
+    ok(w.document.querySelector('.overlay:not(.out) .stamp'), 'stamp');
+    footBtn('Continue').click();
+  }
+  { /* pictures: a words card shows them beside the words that have one, and a pick-the-picture question shows four to tap */
+    const id = lang + '-1-4';
+    E('startLesson(' + JSON.stringify(id) + ')'); footBtn('Start lesson').click();
+    const rows = [...w.document.querySelectorAll('.overlay:not(.out) .teach-words .wl-row')];
+    ok(rows.some(r => r.querySelector('.pic img, .pic svg')), id + ' the first card shows a picture beside a word that has one');
+    ok(rows.length > 0 && rows.every(r => r.querySelector('.wl-pic')), id + ' every row keeps a picture slot so the words line up');
+    const pi = E('Run.queue.findIndex(e => e.type === "pic-pick")'); ok(pi > 0, id + ' asks a pick-the-picture question');
+    E('Run.pos = ' + pi + '; nextEx()');
+    const btns = [...w.document.querySelectorAll('.overlay:not(.out) .opts.pics .opt')];
+    ok(btns.length === 4 && btns.every(b => b.querySelector('.pic') && b.getAttribute('aria-label')), id + ' four pictures to tap, each labelled for screen readers');
+    ok(btns.every(b => !b.textContent.trim()), id + ' the picture options show no words');
+    btns[E('Run.cur.options.indexOf(Run.cur.correct)')].click(); E('doCheck()');
+    ok(w.document.querySelector('.overlay:not(.out) .ov-foot').classList.contains('ok'), id + ' the right picture is accepted');
+    E('endRun()');
+  }
+  ok(Object.keys(P.S.langs[lang].cards).length > 750, lang + ' cards ' + Object.keys(P.S.langs[lang].cards).length);
+  for (const lv of ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']) ok(E('levelComplete(' + JSON.stringify(lang) + ',' + JSON.stringify(lv) + ')'), lang + ' level complete ' + lv);
+  for (const c of Object.values(P.S.langs[lang].cards)) c.due = '2000-01-01';
+  for (let round = 0; round < 3; round++){
+    E('startReview(false)'); await finishCurrent(); ok(Run().finished, 'review finished'); footBtn('Continue').click();
+  }
+  ok(Object.values(P.S.langs[lang].cards).filter(c => c.n >= 1).length >= 60, lang + ' reviewed');
+  { /* review and practice ask a few picture questions, the same kinds lessons ask */
+    const n = E('(() => { const es = learnedEntries(S.settings.lang, "v").slice(0, 60), q = reviewQueue(es); window.__rq = { es, q }; return q.length; })()');
+    const rq = E('window.__rq'), pics = rq.q.filter(x => x.type.startsWith('pic-')), perReview = E('PIC_EX.perReview');
+    const evaluate = E('evaluate'), picQuiz = E('picQuiz'), picEx = E('PIC_EX');
+    ok(n === 60 && rq.q.every((x, k) => x.srs === rq.es[k].key), lang + ' review: at most three picture questions, in order, each on its own card (' + n + ' questions)');
+    ok(pics.length >= 1 && pics.length <= perReview, lang + ' review: at most three picture questions, in order, each on its own card (got ' + pics.length + ')');
+    let good = pics.length > 0;
+    for (const ex of pics){
+      good = good && ex.type === picEx[ex.lesson.level] && !!picQuiz(ex.item, ex.lang);
+      if (ex.type === 'pic-type') good = good && evaluate(ex, ex.accepted[0]).ok === true && evaluate(ex, 'zzzz').ok === false;
+      else good = good && ex.options.every(o => !!ex.pics[o]) && ex.pics[ex.correct] === picQuiz(ex.item, ex.lang) && evaluate(ex, ex.correct).ok === true && evaluate(ex, ex.options.find(o => o !== ex.correct)).ok === false;
+    }
+    ok(good, lang + ' review picture questions are the level\'s kind, with a safe picture, graded like lessons');
+    const noPic = E('(() => { const es = window.__rq.es.filter(e => !picQuiz(e.item, e.lesson.lang)); return reviewQueue(es).some(x => x.type.startsWith("pic-")); })()');
+    const zero = E('(() => { PIC_EX.perReview = 0; const r = reviewQueue(window.__rq.es).some(x => x.type.startsWith("pic-")); PIC_EX.perReview = 3; return r; })()');
+    ok(noPic === false && zero === false && E('PIC_EX.perReview') === 3, lang + ' review: no picture questions for words without one, or when perReview is 0');
+    const cards = P.S.langs[lang].cards, dues = {};
+    for (const [k, c] of Object.entries(cards)){ dues[k] = c.due; c.due = '2999-01-01'; }
+    const six = E('learnedEntries(S.settings.lang, "v").filter(e => (e.lesson.level === "A1" || e.lesson.level === "A2") && picQuiz(e.item, e.lesson.lang)).slice(0, 6).map(e => e.key)');
+    for (const k of six) cards[k].due = '2000-01-01';
+    E('startReview(false)');
+    ok(six.length === 6 && Run().queue.length === 6 && Run().queue.some(x => x.type === 'pic-pick'), lang + ' a review session with pictures runs to the end (queue ' + Run().queue.length + ')');
+    await finishCurrent();
+    ok(Run().finished, lang + ' a review session with pictures finishes');
+    footBtn('Continue').click();
+    for (const [k, d] of Object.entries(dues)) if (cards[k]) cards[k].due = d;
+    if (E('mistakeEntries(S.settings.lang).length')){ E('startMistakes()'); ok(!Run().queue.some(x => x.type.startsWith('pic-')), 'mistake sessions ask no picture questions'); E('endRun()'); }
+    else ok(true, 'mistake sessions ask no picture questions (no mistakes to practise)');
+  }
+  { /* article practice from the Review tab: nouns from finished lessons; no review card or mistake changes */
+    const artBtn = () => w.document.querySelector('#app [data-practice="articles"]');
+    const cards = P.S.langs[lang].cards, saved = { ...cards }, six = E('genderEntries(S.settings.lang).slice(0, 6).map(e => e.key)');
+    for (const k of Object.keys(cards)) delete cards[k];
+    E('UI.tab="review"; render()'); ok(!artBtn(), lang + ' a learner with no nouns yet sees no article practice');
+    for (const k of six.slice(0, 5)) cards[k] = saved[k]; E('render()'); ok(!artBtn(), lang + ' five nouns are not enough for article practice');
+    cards[six[5]] = saved[six[5]]; E('render()'); ok(!!artBtn(), lang + ' six nouns bring article practice');
+    Object.assign(cards, saved); E('render()');
+    const before = JSON.stringify(P.S.langs[lang].cards) + JSON.stringify(P.S.langs[lang].miss), xp0 = P.S.langs[lang].xp || 0;
+    artBtn().click();
+    const q = Run().queue, ov = () => w.document.querySelector('.overlay:not(.out)');
+    ok(Run().mode === 'genders' && q.length === 12 && q.every(x => x.type === 'gender') && new Set(q.map(x => x.item.t)).size === 12, lang + ' article practice asks 12 different nouns');
+    ok(ov().querySelector('.gap-sent .gender-noun').textContent === Run().cur.noun && !ov().querySelector('.gap-sent').textContent.includes(Run().cur.item.t) && ov().querySelectorAll('.gap-opts .tile').length === Run().cur.options.length, lang + ' each noun is shown without its article, with one button per article');
+    ok(!!ov().querySelector('.gap-opts.gender-opts') && fs.readFileSync(path.join(ROOT, 'styles', 'components.css'), 'utf8').includes('.gender-opts .tile{min-width:56px}'), lang + ' article buttons are wide enough to tap');
+    [...ov().querySelectorAll('.gap-opts .tile')].find(b => b.textContent === Run().cur.correct).click(); E('doCheck()');
+    ok(ov().querySelector('.ov-foot').classList.contains('ok') && ov().querySelector('.fb-ans').textContent.includes(Run().cur.item.t), lang + ' the right article is accepted and the whole word is shown');
+    footBtn('Continue').click();
+    const R = Run(); R.value = R.cur.options.find(o => o !== R.cur.correct); R.canCheck = true; E('doCheck()');
+    ok(ov().querySelector('.ov-foot').classList.contains('bad'), lang + ' a wrong article is marked wrong');
+    footBtn('Continue').click();
+    await finishCurrent();
+    ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Articles practiced'), lang + ' article practice finishes');
+    ok(JSON.stringify(P.S.langs[lang].cards) + JSON.stringify(P.S.langs[lang].miss) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' article practice changes no review card or mistake, and earns practice XP');
+    footBtn('Continue').click();
+  }
+  { /* listening practice from the Review tab: learned phrases heard, not read; no review card moves */
+    const lisBtn = () => w.document.querySelector('#app [data-practice="listening"]');
+    const cards = P.S.langs[lang].cards, saved = { ...cards }, six = E('listenPracticePool(S.settings.lang).slice(0, 6).map(e => e.key)');
+    ok(six.length === 6, lang + ' a learner with phrases has enough for listening practice');
+    for (const k of Object.keys(cards)) delete cards[k];
+    for (const k of six.slice(0, 5)) cards[k] = saved[k]; E('UI.tab="review"; render()'); ok(!lisBtn(), lang + ' five phrases are not enough for listening practice');
+    cards[six[5]] = saved[six[5]]; E('render()'); ok(!!lisBtn() && lisBtn().textContent.includes('Hear it, then answer'), lang + ' six phrases bring listening practice');
+    Object.assign(cards, saved); E('render()');
+    const before = JSON.stringify(P.S.langs[lang].cards), xp0 = P.S.langs[lang].xp || 0;
+    lisBtn().click();
+    const q = Run().queue, ov = () => w.document.querySelector('.overlay:not(.out)');
+    ok(Run().mode === 'listening' && q.length === Math.min(10, E('listenPracticePool(S.settings.lang).length')) && q.every(x => x.kind === 's' && (x.type === 'listen' || x.type === 'listen-mc')) && q.some(x => x.type === 'listen') && q.some(x => x.type === 'listen-mc'), lang + ' listening practice mixes hearing a phrase for its meaning and writing what you hear');
+    ok(q.filter(x => x.type === 'listen').every(x => (x.mode === 'type') === (E('LEVELS').indexOf(x.lesson.level) >= E('LEVELS').indexOf('B1'))), lang + ' writing what you hear uses the keyboard from B1, word tiles below');
+    ok(!ov().querySelector('.prompt') && !ov().querySelector('.ex').textContent.includes(Run().cur.item.t), lang + ' the phrase is heard, not shown');
+    await finishCurrent();
+    ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Listening practiced'), lang + ' listening practice finishes');
+    ok(JSON.stringify(P.S.langs[lang].cards) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' listening practice moves no review card and earns practice XP');
+    footBtn('Continue').click();
+  }
+  for (const tab of ['learn', 'stories', 'review', 'talk', 'friends', 'me']){ E('UI.tab=' + JSON.stringify(tab) + '; render()'); ok(w.document.querySelector('#app').children.length > 0, 'tab ' + tab); }
+  E('UI.tab="me"; render()');
+  ok(![...w.document.querySelectorAll('#app button')].some(b => b.textContent.includes('Go to Talk')), 'the Claude version\'s Me has no Go to Talk pointer');
+  ok([...w.document.querySelectorAll('#app .setrow')].some(r => r.textContent.includes('Tutor grading') && r.textContent.includes('If a typed answer doesn’t match, Claude checks')), 'the Claude version explains tutor grading as before');
+  { /* every level on Learn opens and closes, the last open one too */
+    E('UI.tab="learn"; UI.openLang=null; render()');
+    const openHeads = () => [...w.document.querySelectorAll('.lvl-head[aria-expanded="true"]')];
+    ok(openHeads().length === 1 && w.document.querySelectorAll('.lvl-sec.open .station').length > 0, 'Learn opens one level');
+    openHeads()[0].click(); ok(openHeads().length === 0 && !w.document.querySelector('.lvl-sec.open .station'), 'the open level closes');
+    E('render()'); ok(openHeads().length === 0, 'and stays closed when Learn redraws');
+    w.document.querySelectorAll('.lvl-head')[1].click(); w.document.querySelectorAll('.lvl-head')[2].click(); ok(openHeads().length === 2, 'levels open again');
+    E('setLang(' + JSON.stringify(lang === 'de' ? 'es' : 'de') + '); setLang(' + JSON.stringify(lang) + ')'); ok(openHeads().length === 1, 'switching languages starts fresh');
+  }
+  E('UI.wordFilter="all"; UI.wordLimit=5000; UI.tab="review"; render()'); ok(w.document.querySelectorAll('.wrow').length > 500, 'all words ' + w.document.querySelectorAll('.wrow').length);
+  E('UI.wordLimit=0; UI.wordFilter="v"; render()'); ok(w.document.querySelectorAll('.wrow').length === 150 && [...w.document.querySelectorAll('#word-list button')].some(b => b.textContent.startsWith('Show more')), 'word list paging');
+  /* stories: read every one through the UI */
+  for (const st of P.STORIES.filter(s => s.lang === lang)){
+    E('openStory(' + JSON.stringify(st.id) + ')');
+    footBtn('Start reading').click();
+    let guard = 0;
+    while (!E('Story.finished') && guard++ < 60){
+      const q = [...w.document.querySelectorAll('.overlay:not(.out) .squiz:not(.solved)')].pop();
+      if (q){
+        const item = st.items[E('Story.pos') - 1];
+        const opts = [...q.querySelectorAll('.opt')];
+        const wrong = opts.find(b => b.textContent !== item.o[0]); wrong.click(); footBtn('Check').click();
+        ok(wrong.classList.contains('wrong') && !q.classList.contains('solved'), 'story wrong answer marked ' + st.id);
+        opts.find(b => b.textContent === item.o[0]).click(); footBtn('Check').click();
+        ok(q.classList.contains('solved'), 'story question solved ' + st.id);
+      }
+      const c = footBtn('Continue') || footBtn('Finish'); ok(!!c, 'story footer ' + st.id + ' pos ' + E('Story.pos')); if (!c) break; c.click();
+    }
+    ok(E('Story.finished') && P.S.langs[lang].stories[st.id], 'story finished ' + st.id);
+    ok(w.document.querySelector('.overlay:not(.out) .stamp'), 'story stamp');
+    ok(w.document.querySelectorAll('.overlay:not(.out) .sline').length === 0, 'story complete screen replaced lines');
+    footBtn('Continue').click();
+    ok(!E('Story.open'), 'story closed');
+  }
+  ok(P.STORIES.filter(s => s.lang === lang).every(s => P.S.langs[lang].stories[s.id].score === 0), 'stories score reflects misses');
+}
+/* ---------- 5 onward: each section makes its own pages; A is the page the tests started with (closed by now) ---------- */
+async function laterSections(A){
+  const P = A.P;
+  /* ---------- 5. sync with a fake account store ---------- */
+  {
+    const store = new Map();
+    store.set('data/users/u_test/de', { blob: JSON.stringify({ done: { 'de-1-1': { at: '2026-10-08', acc: 1, times: 1 } }, cards: { 'de-1-1|v|0': { ef: 2.6, n: 2, iv: 3, due: '2026-10-11', ts: 999 } }, xp: 30 }), updatedAt: 1 });
+    store.set('data/users/u_test/core', { blob: JSON.stringify({ settings: { lang: 'de', goal: 30, onboarded: true, ts: Date.now() + 1000 }, days: { '2026-10-08': { xp: 30, met: true } } }), updatedAt: 1 });
+    const v1 = { settings: { lang: 'de', goal: 20, speaking: true }, days: { '2026-10-09': { xp: 22, met: true } }, langs: { de: { done: { 'de-1-2': { at: '2026-10-09', acc: 0.9, times: 1 } }, cards: { 'de-1-2|v|0': { ef: 2.5, n: 0, iv: 0, due: '2026-10-10' } }, xp: 22 }, es: { done: {}, cards: {}, xp: 0 } }, gen: { de: [], es: [] } };
+    const B = await makeDom({ seed: { 'parlance.v1': v1 }, claude: fakeClaude(store) });
+    for (let i = 0; i < 30 && B.E('Remote.status') !== 'synced'; i++) await sleep(50);
+    ok(B.E('Remote.status') === 'synced', 'sync status ' + B.E('Remote.status'));
+    ok(B.P.S.langs.de.done['de-1-1'] && B.P.S.langs.de.done['de-1-2'], 'merged lessons from both devices');
+    ok(B.P.S.settings.goal === 30 && B.P.S.settings.onboarded, 'newer settings won, onboarded');
+    ok(B.P.S.days['2026-10-08'] && B.P.S.days['2026-10-09'], 'days merged');
+    const remoteDe = JSON.parse(store.get('data/users/u_test/de').blob);
+    ok(remoteDe.done['de-1-2'] && remoteDe.done['de-1-1'], 'remote got merged progress');
+    ok(B.P.S.owner === 'u_test', 'owner adopted');
+    // make progress -> pushed
+    B.E('startLesson("de-1-3")'); const st = [...B.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson'); st.click();
+    B.E('Run.pos = Run.queue.length; nextEx()');
+    for (let i = 0; i < 60 && !JSON.parse(store.get('data/users/u_test/de').blob).done['de-1-3']; i++) await sleep(50);
+    ok(JSON.parse(store.get('data/users/u_test/de').blob).done['de-1-3'], 'lesson completion pushed to account');
+    // another device writes; visibility pull merges
+    const other = JSON.parse((store.get("data/users/u_test/es") || { blob: "{}" }).blob);
+    store.set('data/users/u_test/es', { blob: JSON.stringify({ ...other, done: { 'es-1-1': { at: '2026-10-10', acc: 1, times: 1 } } }), updatedAt: 2 });
+    B.E('endRun(); syncNow(true)');
+    for (let i = 0; i < 40 && !B.P.S.langs.es.done['es-1-1']; i++) await sleep(50);
+    ok(B.P.S.langs.es.done['es-1-1'], 'pulled progress from another device');
+    ok(JSON.parse(B.w.localStorage.getItem('parlance.v2')).langs.es.done['es-1-1'], 'saved locally');
+    ok(B.w.document.querySelector('.greet h1').textContent.includes('Matt'), 'greets by name');
+    console.log('page errors (B):', B.errors.length ? B.errors.slice(0, 5) : 'none');
+    B.dom.window.close();
+  }
+  {
+    const store = new Map();
+    const C = await makeDom({ claude: fakeClaude(store, { readOnly: true }) });
+    for (let i = 0; i < 30 && C.E('Remote.status') !== 'device'; i++) await sleep(50);
+    ok(C.E('Remote.status') === 'device' && C.E('Remote.readOnly'), 'shared viewer falls back to device storage: ' + C.E('Remote.status'));
+    await sleep(2700);
+    ok(C.w.document.querySelector('.overlay.onb'), 'new viewer gets onboarding');
+    C.P.S.langs.es.done['es-1-1'] = { at: '2026-10-10', acc: 1, times: 1 }; C.E('touch("es")');
+    ok(JSON.parse(C.w.localStorage.getItem('parlance.v2')).langs.es.done['es-1-1'], 'device save works for shared viewer');
+    console.log('page errors (C):', C.errors.length ? C.errors.slice(0, 5) : 'none');
+    C.dom.window.close();
+  }
+  /* ---------- 6. talk with a cast persona (fake Claude) ---------- */
+  {
+    const prompts = [];
+    const sample = async () => ({ text: '' });
+    sample.json = async (input) => { prompts.push(input); return { reply: 'Hallo! Was darf es sein?', reply_en: 'Hi! What can I get you?', correction: { needed: prompts.length > 1, corrected: 'Ich hätte gern einen Kaffee.', corrected_en: 'I would like a coffee.', explanation: 'Use hätte gern to order politely.' }, hint: 'Einen Kaffee, bitte.' }; };
+    const claude = { use: async n => n === 'sample' ? sample : null };
+    const D = await makeDom({ claude, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de' } } } });
+    await sleep(80);
+    D.E('UI.tab="talk"; render()');
+    const scen = D.w.document.querySelector('.scen'); ok(scen && scen.textContent.includes('Lena'), 'scenario shows cast ' + (scen && scen.textContent));
+    scen.click(); await sleep(60);
+    ok(Array.isArray(prompts[0]) && prompts[0][0].content.includes('Your name is Lena'), 'persona in instructions');
+    ok(D.w.document.querySelector('.overlay.talk .msg.tutor') && D.w.document.querySelector('.overlay.talk .msg-row .cast-av'), 'tutor message with avatar');
+    D.E('talkSend("Ich will Kaffee")'); await sleep(60);
+    ok(D.w.document.querySelector('.overlay.talk .corr'), 'correction shown');
+    for (let i = 0; i < 4; i++){ D.E('talkSend("Danke")'); await sleep(30); }
+    D.E('endTalk()'); await sleep(30);
+    const save = [...D.w.document.querySelectorAll('.sheet button')].find(b => b.textContent.startsWith('Save')); ok(!!save, 'save corrections sheet'); save.click(); await sleep(30);
+    ok(D.P.S.stats.talkBest === 5 && D.P.S.badges.talk, 'talk stats + badge ' + JSON.stringify(D.P.S.stats));
+    ok(Object.keys(D.P.S.langs.de.custom).length >= 1, 'fix saved to deck');
+    console.log('page errors (D):', D.errors.length ? D.errors.slice(0, 5) : 'none');
+    ok(!D.errors.length, 'no page errors D');
+    D.dom.window.close();
+  }
+  /* ---------- 6b. answers that count explain why, and what differs (fake tutor) ---------- */
+  {
+    const prompts = [];
+    const sample = async () => ({ text: '' });
+    sample.json = async (input) => { prompts.push(input); return { correct: true, note: 'Nice.', why: 'Both greet someone and ask how they are.', differences: [{ yours: 'Hey', expected: 'Hallo', note: 'more casual' }, 'junk', { note: 'no words' }] }; };
+    const X = await makeDom({ claude: { use: async n => n === 'sample' ? sample : null }, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    for (let i = 0; i < 40 && !X.E('AI.ready'); i++) await sleep(20);
+    const D = X.w.document, foot = () => D.querySelector('.overlay:not(.out) .ov-foot'), q = s => foot().querySelector(s), qa = s => [...foot().querySelectorAll(s)];
+    const cont = () => qa('button').find(b => b.textContent === 'Continue').click();
+    X.E('startLesson("de-1-1")'); qa('button').find(b => b.textContent === 'Start lesson').click();
+    const l = X.E('Run.lesson');
+    const drive = async (type, kind, i, value) => { X.E('Run.queue[Run.pos] = makeEx(' + JSON.stringify(type) + ', Run.lesson, ' + JSON.stringify(kind) + ', ' + i + '); nextEx()'); const R = X.E('Run'); R.value = value; R.canCheck = true; await X.E('doCheck()'); };
+    // the tutor accepts a different wording: why it counts, both answers side by side, and its list of differences
+    const si = l.sentences.findIndex(s => /^Hallo, wie/.test(s.t));
+    await drive('type-e2t', 's', si, 'Hey, wie geht es dir heute?');
+    ok(foot().classList.contains('ok') && q('.fb-title').textContent.includes('Accepted'), 'tutor accepted');
+    ok(typeof prompts[0] === 'string' && prompts[0].includes('"differences"') && prompts[0].includes('"why"'), 'grading prompt asks why and what differs');
+    ok(q('.fb-note') && q('.fb-note').textContent === 'Both greet someone and ask how they are.', 'shows why it counts: ' + (q('.fb-note') && q('.fb-note').textContent));
+    ok(q('.fb-cmp') && q('.fb-cmp').textContent.includes('You wrote') && q('.fb-cmp').textContent.includes('Expected'), 'answers side by side');
+    ok(qa('.fb-yours mark.dif').map(m => m.textContent).includes('Hey,') && qa('.fb-yours mark.dif').map(m => m.textContent).includes('heute?'), 'your extra words are marked ' + qa('.fb-yours mark.dif').map(m => m.textContent));
+    ok(qa('.fb-diffs li').length === 1 && /Hey → Hallo · more casual/.test(q('.fb-diffs li').textContent), 'tutor’s differences listed, junk dropped ' + qa('.fb-diffs li').map(x => x.textContent));
+    ok(!q('.fb-report'), 'no report link inside a non-owner’s Claude: feedback is web-only');
+    cont();
+    // an umlaut typed as ue counts, says why, and marks the word
+    const vi = l.vocab.findIndex(v => v.t === 'Tschüss');
+    await drive('type-e2t', 'v', vi, 'Tschuess');
+    ok(foot().classList.contains('ok') && /^Only the umlaut differs \(Tschüss\)/.test(q('.fb-note').textContent), 'umlaut note ' + q('.fb-note').textContent);
+    ok(qa('.fb-ans .w.dif').map(x => x.textContent).join() === 'Tschüss' && qa('.fb-yours mark.dif').map(x => x.textContent).join() === 'Tschuess' && !q('.fb-diffs'), 'umlaut word marked on both sides');
+    cont();
+    // another listed answer is right, and the main one is shown
+    await drive('type-e2t', 'v', vi, 'Tschüs');
+    ok(foot().classList.contains('ok') && q('.fb-note').textContent === 'That’s another right way to say it.' && q('.fb-ans').textContent.includes('Tschüss'), 'alternate answer shows the main one');
+    cont();
+    // an exact answer stays simple
+    await drive('type-e2t', 'v', vi, 'Tschüss');
+    ok(foot().classList.contains('ok') && !q('.fb-cmp') && !q('.fb-note'), 'exact answer has no comparison');
+    cont();
+    // speech that is close enough says how much came through and marks what didn't
+    const pi = l.sentences.findIndex(s => P.tileTokens(s.t).length >= 4), said = P.tileTokens(l.sentences[pi].t).slice(0, -1).join(' ');
+    X.E('S.settings.speaking = true');
+    await drive('speak', 's', pi, said);
+    ok(foot().classList.contains('ok') && /^We caught \d+ of \d+ words, so it counts\./.test(q('.fb-note').textContent), 'speech note ' + q('.fb-note').textContent);
+    ok(q('.fb-k').textContent === 'Heard' && !q('.heard') && qa('.fb-ans .w.dif').length === 1, 'heard vs expected, missing word marked');
+    cont();
+    X.E('endRun()');
+    console.log('page errors (X):', X.errors.length ? X.errors.slice(0, 5) : 'none'); ok(!X.errors.length, 'no page errors X');
+    X.dom.window.close();
+  }
+  /* ---------- 7. update safety: stable keys, migrations, live packs, banner ---------- */
+  {
+    // legacy index keys from v2/v3 saves migrate to stable text keys and keep their schedule
+    const legacy = { v: 3, settings: { onboarded: true, lang: 'de', seenVersion: '3.0.0' }, days: {}, langs: { de: { done: { 'de-1-1': { at: '2026-10-01', acc: 1, times: 1 } }, cards: { 'de-1-1|v|0': { ef: 2.6, n: 3, iv: 9, due: '2026-10-20', ts: 5 }, 'de-1-1|s|1': { ef: 2.5, n: 1, iv: 1, due: '2026-10-11', ts: 5 } }, xp: 30 }, es: {} }, gen: { de: [], es: [] } };
+    const M = await makeDom({ seed: { 'parlance.v2': legacy } });
+    const cards = M.P.S.langs.de.cards;
+    ok(cards['de-1-1|v|~hallo'] && cards['de-1-1|v|~hallo'].n === 3 && !cards['de-1-1|v|0'], 'legacy card key migrated ' + JSON.stringify(Object.keys(cards)));
+    ok(Object.keys(cards).some(k => k.startsWith('de-1-1|s|~')), 'sentence key migrated');
+    ok(M.P.S.v === 12 && M.P.S.social && M.P.S.social.friends && M.P.S.settings.mascot === 'pip', 'schema version ' + M.P.S.v);
+    ok(M.E('dueEntries("de").length + learnedEntries("de").length') >= 2, 'migrated cards resolve');
+    // stable keys are unique within every lesson
+    for (const lang of LANG_IDS) for (const l of M.E('coreOrder(' + JSON.stringify(lang) + ')')){ const vk = l.vocab.map((_, i) => M.P.itemKey(l, 'v', i)), sk = l.sentences.map((_, i) => M.P.itemKey(l, 's', i)); ok(new Set(vk).size === vk.length && new Set(sk).size === sk.length, 'unique item keys ' + l.id); }
+    // what's new shows once for people updating from an older version
+    await sleep(700);
+    ok(M.w.document.querySelector('.sheet .whatsnew'), 'what’s new sheet for updaters');
+    ok(M.P.S.settings.seenVersion === M.P.APP_VERSION, 'version marked seen');
+    [...M.w.document.querySelectorAll('.sheet button')].find(b => b.textContent.includes('go')).click();
+    // live content pack: new unit + a patch of an existing lesson + a story; invalid lessons are skipped
+    const lessonJSON = { id: 'de-p1-1', title: 'At the bike shop', tip: { title: 'Separable verbs', body: 'The prefix goes to the end: **Ich pumpe den Reifen auf.**', examples: [['Ich repariere das Fahrrad.', 'I’m fixing the bike.']] },
+      vocab: [['das Fahrrad', 'bike|bicycle', 'n'], ['der Reifen', 'tire|tyre', 'm'], ['die Kette', 'chain', 'f'], ['reparieren', 'to repair|to fix'], ['die Bremse', 'brake', 'f'], ['das Licht', 'light', 'n']],
+      sentences: [['Mein Fahrrad ist kaputt.', 'My bike is broken.'], ['Der Reifen ist platt.', 'The tire is flat.|The tyre is flat.'], ['Können Sie die Bremse reparieren?', 'Can you repair the brake?|Can you fix the brake?'], ['Das Licht geht nicht.', 'The light doesn’t work.|The light is not working.']],
+      blanks: [['Ich ___ das Fahrrad.', 'repariere|reparierst|repariert', 'I’m fixing the bike.'], ['Der ___ ist platt.', 'Reifen|Kette|Licht', 'The tire is flat.'], ['Die ___ ist kaputt.', 'Bremse|Reifen|Licht', 'The brake is broken.']] };
+    const patched = JSON.parse(JSON.stringify(lessonJSON)); patched.id = 'de-1-1'; patched.title = 'Hello & goodbye (patched)';
+    const docs = [{ id: 'bonus-de', kind: 'pack', lang: 'de', title: 'Bikes', units: [{ title: 'Bonus lessons', level: 'A2', lessons: [lessonJSON, { id: 'de-bad', title: 'Broken', vocab: [], sentences: [], blanks: [] }] }], lessons: [patched],
+      stories: [{ id: 'de-s99', level: 'A2', title: 'Ein platter Reifen', en: 'A flat tire', scene: 'shop', items: [['emre', 'Hallo Jonas! Was ist los?', 'Hi Jonas! What’s up?'], ['jonas', 'Mein Reifen ist platt.', 'My tire is flat.'], ['?', 'What is wrong?', 'A flat tire|A broken light|A lost key'], ['emre', 'Kein Problem, ich repariere ihn.', 'No problem, I’ll fix it.']] }] },
+      { id: 'config', kind: 'config', latest: '99.0.0' }];
+    M.P.applyContentDocs(docs);
+    ok(M.E('CORE.has("de-p1-1")') && M.E('getLesson("de-p1-1").level') === 'A2', 'pack lesson added at its level');
+    ok(M.E('getLesson("de-1-1").title') === 'Hello & goodbye (patched)' && M.P.S.langs.de.done['de-1-1'], 'patch replaces lesson, progress kept');
+    ok(!M.E('CORE.has("de-bad")') && M.P.Packs.errors.some(e => e.includes('de-bad')), 'invalid pack lesson skipped: ' + JSON.stringify(M.P.Packs.errors));
+    ok(M.P.allStories().some(s => s.id === 'de-s99'), 'pack story added');
+    ok(M.w.document.getElementById('update-banner'), 'update banner shows for newer version');
+    ok(JSON.parse(M.w.localStorage.getItem('parlance.content')).length === 2, 'content cached for next visit');
+    // the new lesson plays end to end
+    M.E('startLesson("de-p1-1")'); [...M.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson').click();
+    let g = 0; while (M.E('Run.active && !Run.finished') && g++ < 200){ const ex = M.E('Run.cur'); if (ex.type === 'teach'){} else if (ex.type === 'match'){ M.E('Run.cur.items.length'); M.E('showFeedback(Run.cur, {ok:true, level:"exact"})'); } else { const R = M.E('Run'); R.value = ex.type === 'bank-t2e' ? M.P.tileTokens(ex.item.e[0]).join(' ') : ex.type.startsWith('bank') || ex.type === 'listen' ? M.P.tileTokens(ex.item.t).join(' ') : (ex.accepted ? ex.accepted[0] : ex.correct); R.canCheck = true; M.E('doCheck()'); } [...M.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Continue').click(); }
+    ok(M.P.S.langs.de.done['de-p1-1'], 'pack lesson completed');
+    ok(Object.keys(M.P.S.langs.de.cards).some(k => k.startsWith('de-p1-1|v|~das_fahrrad')), 'pack lesson cards use stable keys');
+    // a pack can be switched off and its lessons disappear without touching progress
+    M.P.applyContentDocs([{ ...docs[0], enabled: false }]);
+    ok(!M.E('CORE.has("de-p1-1")') && M.P.S.langs.de.done['de-p1-1'], 'disabled pack hidden, progress kept');
+    ok(M.E('getLesson("de-1-1").title') === 'Hello & goodbye', 'patch removed with the pack');
+    ok(!M.w.document.getElementById('update-banner'), 'banner gone without config');
+    console.log('page errors (M):', M.errors.length ? M.errors.slice(0, 5) : 'none'); ok(!M.errors.length, 'no page errors M');
+    M.dom.window.close();
+  }
+  /* ---------- 8. feedback + owner Studio loop ---------- */
+  {
+    const store = new Map();
+    store.set('feedback/u_learner', { items: [{ id: 'f1', at: Date.now() - 5000, type: 'content', text: 'My answer "Hi" should count for Hallo', ctx: { lang: 'de', lessonId: 'de-1-1', exType: 'type-t2e' } }, { id: 'f2', at: Date.now() - 4000, type: 'rating', rating: 1, text: 'Too hard', ctx: { lessonId: 'de-7-1' } }] });
+    const prompts = [];
+    const sample = async () => ({ text: '' });
+    sample.json = async (input) => { prompts.push(input); return { proposals: [{ title: 'Accept “hi” for Hallo', kind: 'content', summary: 'Add hi as an accepted answer.', problem: 'Learners type hi.', change: 'In de-1-1 add “hi” to the accepted English for Hallo.', evidence: ['f1'], impact: 2, effort: 1, areas: ['lessons'] }] }; };
+    const F = await makeDom({ claude: fakeClaude(store, { owner: true, sample }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    for (let i = 0; i < 40 && !(F.P.Live.owner && F.E('Remote.status') === 'synced'); i++) await sleep(40);
+    ok(F.P.Live.owner, 'owner detected');
+    // learner-side: send feedback from Me
+    F.E('UI.tab="me"; render()');
+    [...F.w.document.querySelectorAll('button')].find(b => b.textContent.includes('Send feedback')).click();
+    F.w.document.querySelector('.sheet textarea').value = 'Add more food words please';
+    [...F.w.document.querySelectorAll('.sheet button')].find(b => b.textContent === 'Send').click();
+    for (let i = 0; i < 30 && !(store.get('feedback/u_test') || { items: [] }).items.length; i++) await sleep(30);
+    ok((store.get('feedback/u_test') || { items: [] }).items.some(x => x.text === 'Add more food words please' && x.ctx && x.ctx.app), 'feedback stored with context');
+    // Studio: synthesize, approve, brief
+    ok([...F.w.document.querySelectorAll('button')].some(b => b.textContent === 'Open Studio'), 'Studio entry for owner');
+    await F.E('openStudio()');
+    ok(F.w.document.querySelectorAll('.fb-item').length === 2, 'inbox lists notes (ratings separate) ' + F.w.document.querySelectorAll('.fb-item').length);
+    await F.E('synthesize(false)');
+    const props = [...store.keys()].filter(k => k.startsWith('proposals/p'));
+    ok(props.length === 1 && store.get(props[0]).status === 'pending' && store.get('proposals/_meta').lastSynthAt, 'proposal created pending');
+    ok(typeof prompts[0] === 'string' && prompts[0].includes('My answer') && prompts[0].includes('"rating":1'), 'synthesis prompt includes notes and ratings');
+    const approve = [...F.w.document.querySelectorAll('.proposal button')].find(b => b.textContent === 'Approve'); ok(!!approve, 'approve button'); approve.click();
+    for (let i = 0; i < 30 && store.get(props[0]).status !== 'approved'; i++) await sleep(30);
+    ok(store.get(props[0]).status === 'approved' && !('id' in store.get(props[0])), 'proposal approved, stored without id field');
+    // content tools: announce + mark latest
+    F.E('Studio.tab="content"; drawStudio()');
+    F.w.document.querySelector('.overlay.studio input.input').value = 'New stories!';
+    [...F.w.document.querySelectorAll('.overlay.studio button')].find(b => b.textContent === 'Send to everyone').click();
+    for (let i = 0; i < 30 && !(store.get('content/config') || {}).announce; i++) await sleep(30);
+    ok(store.get('content/config').announce.title === 'New stories!', 'announcement stored');
+    F.E('closeStudio()');
+    // quick rating on a finish screen
+    F.E('startLesson("de-1-2")'); [...F.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson').click(); F.E('Run.pos = Run.queue.length; nextEx()');
+    const hard = [...F.w.document.querySelectorAll('.overlay:not(.out) .rate button')].find(b => b.textContent === 'Too hard'); ok(!!hard, 'rating chips on finish'); hard.click();
+    for (let i = 0; i < 30 && !(store.get('feedback/u_test').items.some(x => x.type === 'rating')); i++) await sleep(30);
+    ok(store.get('feedback/u_test').items.some(x => x.type === 'rating' && x.rating === 1 && x.ctx.lessonId === 'de-1-2'), 'rating stored');
+    F.E('endRun()');
+    // close the loop: ship the approved proposal, and the learner's note is stamped resolved with the version and message
+    await F.E('openStudio()');
+    F.E('Studio.tab="proposals"; Studio.filter="approved"; drawStudio()');
+    const thanksTa = [...F.w.document.querySelectorAll('.overlay.studio .proposal textarea')].find(t => /people? who asked|person who asked/.test(t.placeholder)); ok(!!thanksTa, 'thanks box on an approved proposal');
+    thanksTa.value = 'Hi now counts for Hallo.';
+    [...F.w.document.querySelectorAll('.overlay.studio .proposal button')].find(b => /Mark shipped/.test(b.textContent)).click();
+    for (let i = 0; i < 40 && store.get(props[0]).status !== 'shipped'; i++) await sleep(30);
+    const rf = store.get('feedback/u_learner').items.find(x => x.id === 'f1');
+    ok(store.get(props[0]).status === 'shipped' && store.get(props[0]).version === F.E('APP_VERSION'), 'proposal marked shipped with the version');
+    ok(rf.resolved && rf.resolved.note === 'Hi now counts for Hallo.' && rf.resolved.proposal === props[0].replace('proposals/', '') && rf.resolved.version === F.E('APP_VERSION'), 'the note behind it is closed with the message');
+    ok(!store.get('feedback/u_learner').items.find(x => x.id === 'f2').resolved, 'other notes stay open');
+    F.E('Studio.tab="feedback"; Studio.fbShow="closed"; drawStudio()');
+    ok(F.w.document.querySelectorAll('.overlay.studio .fb-item').length === 1, 'closed notes are listed under Closed');
+    // a note straight to the build queue, and a quiet close
+    F.E('Studio.fbShow="open"; drawStudio()');
+    await F.E('buildFromNote(Studio.fb.find(f => f.text === "Add more food words please"))');
+    ok([...store.keys()].some(k => k.startsWith('proposals/p') && store.get(k).source === 'note' && store.get(k).status === 'approved' && store.get(k).evidence.length === 1), 'Build this queues an approved proposal citing the note');
+    await F.E('dismissNote(Studio.fb.find(f => f.text === "Add more food words please"))');
+    ok(store.get('feedback/u_test').items.find(x => x.text === 'Add more food words please').resolved.quiet === true, 'close without building is quiet');
+    F.E('closeStudio()');
+    console.log('page errors (F):', F.errors.length ? F.errors.slice(0, 5) : 'none'); ok(!F.errors.length, 'no page errors F');
+    F.dom.window.close();
+    // the learner opens Parlance after the fix: thanked once, then it never repeats
+    {
+      const st = new Map(); st.set('feedback/u_learner', { items: [{ id: 'f1', at: 1, type: 'content', text: 'Hi should count', resolved: { at: 5, version: '9.9.9', proposal: 'p1', note: 'Hi now counts for Hallo.' } }, { id: 'f3', at: 2, type: 'idea', text: 'Dark mode', resolved: { at: 5, version: '9.9.9', proposal: 'p2', quiet: true } }, { id: 'f4', at: 3, type: 'idea', text: 'Still open' }] });
+      const L = await makeDom({ claude: fakeClaude(st, { uid: 'u_learner' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+      L.E('S.settings.seenVersion = APP_VERSION');
+      for (let i = 0; i < 60 && !L.w.document.querySelector('.heard'); i++) await sleep(60);
+      const heard = L.w.document.querySelector('.heard');
+      ok(heard && heard.textContent.includes('Hi should count') && heard.textContent.includes('9.9.9') && heard.textContent.includes('Hi now counts for Hallo.'), 'learner is thanked with their note and the message');
+      ok(!heard.textContent.includes('Dark mode') && !heard.textContent.includes('Still open'), 'quiet and open notes get no thanks');
+      for (let i = 0; i < 40 && !st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt; i++) await sleep(30);
+      ok(st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt && st.get('feedback/u_learner').items.find(x => x.id === 'f1').resolved.version === '9.9.9', 'thanks is stamped heard and keeps what the owner wrote');
+      L.w.document.querySelectorAll('.sheet-back').forEach(e => e.remove());
+      ok((await L.E('maybeThanks()')) === false && !L.w.document.querySelector('.heard'), 'the thanks does not come back');
+      // seen here, but the heard stamp never reached the account (offline): the next check stamps it, with no second thanks
+      const f1 = st.get('feedback/u_learner').items.find(x => x.id === 'f1'); delete f1.heardAt;
+      ok((await L.E('maybeThanks()')) === false && !L.w.document.querySelector('.heard'), 'a thanks seen here is not shown again');
+      for (let i = 0; i < 40 && !st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt; i++) await sleep(30);
+      ok(st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt, 'a missing heard stamp is written on the next check, so other devices skip it');
+      console.log('page errors (L):', L.errors.length ? L.errors.slice(0, 5) : 'none'); ok(!L.errors.length, 'no page errors L');
+      L.dom.window.close();
+    }
+    // sending a note and stamping a thanks heard at the same moment, over a real network's lag: neither write loses the other's change
+    {
+      const st = new Map(); st.set('feedback/u_learner', { items: [{ id: 'f5', at: 4, type: 'idea', text: 'More stories', resolved: { at: 6, version: '9.9.9', proposal: 'p3', note: 'Three new stories.' }, heardAt: 7 }] });
+      const R = await makeDom({ claude: laggyClaude(st, { uid: 'u_learner' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+      for (let i = 0; i < 80 && !R.E('Remote.ready'); i++) await sleep(50);
+      delete st.get('feedback/u_learner').items[0].heardAt;   // heard already at boot (no sheet); now it's stamped while a note goes out
+      await R.E('Promise.all([queueFeedback({ id: "f6", at: 8, type: "idea", text: "Italian songs", ctx: {} }), markHeard([{ id: "f5" }])])');
+      const after = st.get('feedback/u_learner').items;
+      ok(after.find(x => x.id === 'f5').heardAt && after.some(x => x.id === 'f6'), 'a note sent while a thanks is stamped keeps both ' + JSON.stringify(after.map(x => [x.id, !!x.heardAt])));
+      console.log('page errors (R):', R.errors.length ? R.errors.slice(0, 5) : 'none'); ok(!R.errors.length, 'no page errors R');
+      R.dom.window.close();
+    }
+    // inside someone else's Claude, feedback goes to the web version instead
+    {
+      const st = new Map();
+      const N = await makeDom({ claude: fakeClaude(st, { uid: 'u_other' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+      await sleep(300);
+      ok(N.E('feedbackWebOnly()') === true && N.E('quickRating({})') === null, 'non-owner in Claude: no rating chips');
+      N.E('UI.tab="me"; render()');
+      [...N.w.document.querySelectorAll('button')].find(b => b.textContent.includes('Send feedback')).click();
+      const link = N.w.document.querySelector('.sheet a.btn');
+      ok(link && /parlance-iota\.vercel\.app/.test(link.href) && !N.w.document.querySelector('.sheet textarea'), 'Send feedback points to the web version');
+      N.dom.window.close();
+    }
+    // a view-only shared viewer: feedback can't be written, so the fallback appears and the note stays queued
+    const store2 = new Map();
+    const V = await makeDom({ claude: fakeClaude(store2, { readOnly: true }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
+    await sleep(200);
+    await V.E('queueFeedback({ id: "fx", at: 1, type: "idea", text: "hola", ctx: {} })');
+    ok(V.E('Feedback.canWrite') === false && JSON.parse(V.w.localStorage.getItem('parlance.outbox')).length === 1, 'view-only viewer keeps note in outbox');
+    V.E('feedbackFallback({ id: "fx", type: "idea", text: "hola" })'); await sleep(30);
+    ok([...V.w.document.querySelectorAll('.sheet button')].some(b => b.textContent === 'Copy note'), 'fallback offers copy');
+    console.log('page errors (V):', V.errors.length ? V.errors.slice(0, 5) : 'none'); ok(!V.errors.length, 'no page errors V');
+    V.dom.window.close();
+  }
+  /* ---------- notes seen on another device stay seen, even when the account sync is slow ---------- */
+  {
+    const ver = fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+    const ann = 'a' + (Date.now() - 60000).toString(36), config = { kind: 'config', announce: { id: ann, title: 'New stories!', body: 'Three new stories.' } };
+    const core = s => ({ blob: JSON.stringify({ settings: { onboarded: true, lang: 'de', ts: 5, ...s }, days: {}, badges: {}, stats: {} }), updatedAt: 5 });
+    // this phone was last opened a few versions ago; since then the account saw this version and the announcement on a laptop.
+    // The content arrives at once, but the account takes longer than the first screen waits.
+    const st = new Map([['content/config', config], ['data/users/u_test/core', core({ seenVersion: ver, seenAnnounce: ann })]]);
+    const O = await makeDom({ claude: laggyClaude(st, {}, (p, k) => p.endsWith('/core') && k === 'get' ? 3600 : 20), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '4.20.0', ts: 1 } } } });
+    const noteUp = () => !!O.w.document.querySelector('.sheet .whatsnew, .sheet .announce');
+    let shown = false;
+    for (let i = 0; i < 120 && O.E('Remote.status') !== 'synced'; i++){ await sleep(50); shown = shown || noteUp(); }
+    for (let i = 0; i < 30; i++){ await sleep(50); shown = shown || noteUp(); }
+    ok(O.E('Remote.status') === 'synced' && !shown, 'what’s new and an announcement seen on another device don’t show again on a slow sync');
+    ok(O.P.S.settings.seenVersion === ver && O.P.S.settings.seenAnnounce === ann, 'this device learns they were seen ' + JSON.stringify([O.P.S.settings.seenVersion, O.P.S.settings.seenAnnounce]));
+    console.log('page errors (O):', O.errors.length ? O.errors.slice(0, 5) : 'none'); ok(!O.errors.length, 'no page errors O');
+    O.dom.window.close();
+    // an announcement nobody on this account has seen still shows, once
+    const st2 = new Map([['content/config', config], ['data/users/u_test/core', core({ seenVersion: ver, seenAnnounce: '' })]]);
+    const Q = await makeDom({ claude: fakeClaude(st2), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    for (let i = 0; i < 60 && !Q.w.document.querySelector('.sheet .announce'); i++) await sleep(50);
+    ok(Q.w.document.querySelector('.sheet .announce') && Q.P.S.settings.seenAnnounce === ann, 'a new announcement shows after the sync');
+    Q.w.document.querySelectorAll('.sheet-back').forEach(e => e.remove());
+    Q.E('maybeAnnounce()');
+    ok(!Q.w.document.querySelector('.sheet .announce'), 'and only once');
+    for (let i = 0; i < 40 && JSON.parse(st2.get('data/users/u_test/core').blob).settings.seenAnnounce !== ann; i++) await sleep(50);
+    ok(JSON.parse(st2.get('data/users/u_test/core').blob).settings.seenAnnounce === ann, 'the account remembers it for other devices');
+    console.log('page errors (Q):', Q.errors.length ? Q.errors.slice(0, 5) : 'none'); ok(!Q.errors.length, 'no page errors Q');
+    Q.dom.window.close();
+  }
+  /* ---------- resuming a lesson ---------- */
+  {
+    const seed = { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } };
+    const A = await makeDom({ seed });
+    const btn = (D, t) => [...D.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent.startsWith(t));
+    ok(!A.w.document.querySelector('.card.resume'), 'no resume card before a lesson is started');
+    A.E('startLesson("de-1-2")'); btn(A, 'Start lesson').click();
+    ok(!A.w.localStorage.getItem('parlance.resume') === false, 'the lesson is saved as soon as it starts');
+    A.E('Run.pos = 6; Run.xp = 10; Run.combo = 2; Run.first.set(Run.queue[2].id, "exact"); nextEx()');
+    const raw = A.w.localStorage.getItem('parlance.resume'), saved = JSON.parse(raw);
+    ok(saved.id === 'de-1-2' && saved.pos === 6 && saved.xp === 10, 'position and score are saved');
+    const total = A.E('Run.queue.length'), exId = A.E('Run.queue[6].id');
+    A.E('endRun()');   // Leave
+    ok(A.w.localStorage.getItem('parlance.resume'), 'leaving keeps the saved lesson');
+    A.dom.window.close();
+    // a reload: the card on Learn brings the lesson back as it was
+    const B = await makeDom({ seed, storage: { 'parlance.resume': raw } });
+    const card = B.w.document.querySelector('.card.resume');
+    ok(card && card.textContent.includes(B.E('getLesson("de-1-2").title')), 'resume card on Learn');
+    [...card.querySelectorAll('button')].find(b => b.textContent === 'Resume lesson').click();
+    ok(B.E('Run.started && Run.pos === 6 && Run.xp === 10 && Run.combo === 2 && Run.queue.length === ' + total + ' && Run.cur.id === ' + exId), 'resume restores the place and the score');
+    ok(B.E('Run.queue.every(ex => ex.lesson === Run.lesson && (ex.kind !== "v" && ex.kind !== "s" || (ex.kind === "v" ? Run.lesson.vocab : Run.lesson.sentences).includes(ex.item)))'), 'restored exercises point at the lesson’s own items');
+    ok(B.E('Run.first.size') === 1 && B.E('Run.taught.size') > 0, 'answers so far and words taught come back');
+    ok(B.E('buildLesson(getLesson("de-1-2")).every(ex => ex.id > ' + exId + ')'), 'new exercise ids never reuse the saved ones');
+    B.E('Run.pos = Run.queue.length; nextEx()');
+    ok(!B.w.localStorage.getItem('parlance.resume'), 'finishing the lesson clears it');
+    B.E('endRun()');
+    ok(!B.w.document.querySelector('.card.resume'), 'no card once the lesson is done');
+    B.dom.window.close();
+    // from the lesson's own intro: pick up, or start over
+    const C = await makeDom({ seed, storage: { 'parlance.resume': raw } });
+    C.E('startLesson("de-1-2")');
+    ok(btn(C, 'Pick up where you left off') && !btn(C, 'Start lesson'), 'the intro offers to pick up');
+    btn(C, 'Start over').click();
+    ok(C.E('Run.pos') === 0 && C.E('Run.started') && C.E('Run.xp') === 0, 'start over begins again');
+    ok(JSON.parse(C.w.localStorage.getItem('parlance.resume')).pos === 0, 'start over replaces the saved lesson');
+    C.E('endRun()');
+    // too old, another account, or a lesson that changed: nothing is offered
+    const old = JSON.stringify({ ...saved, at: Date.now() - 8 * 86400000 }), other = JSON.stringify({ ...saved, owner: 'someone-else' });
+    const changed = JSON.stringify({ ...saved, sig: [saved.sig[0] + 1, saved.sig[1], saved.sig[2]] });
+    for (const [name, s] of [['older than a week', old], ['from another account', other], ['for a changed lesson', changed]]){
+      const D = await makeDom({ seed: { 'parlance.v2': { owner: 'me', settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } }, storage: { 'parlance.resume': s } });
+      ok(!D.w.document.querySelector('.card.resume'), 'no resume card when it is ' + name);
+      D.dom.window.close();
+    }
+    console.log('page errors (resume):', C.errors.length || B.errors.length ? [...C.errors, ...B.errors].slice(0, 5) : 'none'); ok(!C.errors.length && !B.errors.length, 'no page errors resuming');
+    C.dom.window.close();
+  }
+  /* ---------- 9. film, sounds, parrot ---------- */
+  {
+    const G = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    for (const name of Object.keys(G.E('SOUNDS'))) G.E('playSound(' + JSON.stringify(name) + ', 0.5)');
+    G.E('openFilm({ autoplay: false, live: true })');
+    ok(G.w.document.querySelector('.overlay.film .film-svg'), 'film stage');
+    for (const t of [0, 3, 6.5, 9, 11, 14, 17, 20, 23.5, 25, 28, 30.5, 33, 35.5, 38, 41, 44, 49.6]){ G.E('filmSeek(' + t + ')'); }
+    G.E('filmSeek(12)');
+    ok(G.w.document.querySelector('#f-av-lena').style.visibility === 'visible' && G.w.document.querySelector('#f-phone').style.visibility === 'hidden', 'film scene 3 visible, the phone not yet');
+    ok(/translate\(276/.test(G.w.document.querySelector('#f-b-pip').getAttribute('transform')), 'Pip position at 12s ' + G.w.document.querySelector('#f-b-pip').getAttribute('transform'));
+    ok(G.w.document.querySelector('.film-cap').textContent.includes('Berlin'), 'caption at 12s');
+    G.E('filmSeek(19)'); ok(G.w.document.querySelector('#f-bi-pip').classList.contains('cheer'), 'Pip mood follows the film');
+    G.E('filmSeek(8.8)'); ok(['kiwi', 'mango', 'kakadu', 'rojo'].every(id => G.w.document.querySelector('#f-b-' + id).style.visibility === 'visible'), 'the other four birds join Pip on the perch');
+    G.E('filmSeek(26)'); ok(G.w.document.querySelector('#pg-story').style.visibility === 'visible' && G.w.document.querySelector('#pg-talk').style.visibility === 'hidden', 'the phone shows the story at 26s');
+    G.E('filmSeek(32)'); ok(G.w.document.querySelector('#lg-3').getAttribute('transform') !== G.w.document.querySelector('#lg-0').getAttribute('transform') && /XP/.test(G.w.document.querySelector('#lg-xp3').textContent), 'the league has moving rows');
+    G.E('filmSeek(48)'); ok(G.w.document.querySelector('#f-end0').style.visibility === 'visible' && G.w.document.querySelectorAll('#f-bs-pip, #f-bs-kiwi').length === 2, 'the end card');
+    G.E('filmPlay()'); await sleep(120); G.E('filmPause()');
+    ok(G.E('Film.t') > 19, 'film plays forward ' + G.E('Film.t'));
+    G.E('filmSeek(26)'); G.E('filmSeek(12)'); for (let i = 0; i < 20 && !((G.w.document.querySelector('.film-cap') || {}).textContent || '').includes('Berlin'); i++) await sleep(50);
+    ok(((G.w.document.querySelector('.film-cap') || {}).textContent || '').includes('Berlin'), 'scrubbing back brings the caption back');
+    G.E('filmSeek(35.5)'); [...G.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Close').click();
+    ok(G.P.S.settings.filmSeen && !G.E('Film.open'), 'film closes and is remembered');
+    ok(!G.w.document.querySelector('.overlay') && !G.w.document.body.classList.contains('locked'), 'closing the film goes straight back to the app');
+    { /* the birds are live rigs on the film's clock, and nothing moves the whole stage (that made phones repaint every frame) */
+      G.E('openFilm({ autoplay: false, live: true })');
+      ok(G.w.document.querySelector('#f-bi-pip svg.rig.f-rig') && G.E('Film.rigs.pip.mood') === 'happy', 'the film’s birds are live rigs');
+      G.E('filmSeek(19)'); ok(G.E('Film.rigs.pip.mood') === 'cheer', 'a live bird takes the film’s mood');
+      G.E('filmSeek(8.8)'); ok(G.E('Film.rigs.kiwi.mood') === 'wave' && G.E('Film.rigs.pip.mood') === 'love', 'every bird on the perch has its own mood');
+      let still = true; for (const t of [0.5, 6, 20, 47]){ G.E('filmSeek(' + t + ')'); if (G.w.document.querySelector('#f-cam').getAttribute('transform')) still = false; }
+      ok(still, 'no camera move over the whole stage');
+      /* what moves every frame lives on layers the compositor moves (no redrawing): the rays, the glows, the fronds and each firefly */
+      G.E('filmSeek(20)');
+      const rays = G.w.document.querySelector('#f-rays'), glow = G.w.document.querySelector('#f-glow-a'), fly = G.w.document.querySelector('#f-fl3'), frond = G.w.document.querySelector('#f-fr1');
+      ok(rays && rays.tagName === 'DIV' && /rotate\(50\.00deg\)/.test(rays.style.transform) && glow.tagName === 'DIV' && /scale\(/.test(glow.style.transform) && /translate\(calc/.test(fly.style.transform) && /rotate\(.*deg\)/.test(frond.style.transform), 'rays, glows, fireflies and fronds are turned by CSS transforms: ' + rays.style.transform);
+      ok(!G.w.document.querySelector('.f-scene #f-rays, .f-scene #f-glow-a, .f-scene .f-fly, .f-scene #f-ring'), 'the scene layer holds none of what changes every frame');
+      ok(G.w.document.body.classList.contains('film-cover') && G.E('typeof Rig.hold') === 'function', 'while the film fills the screen, the page behind it is hidden and its birds wait');
+      G.E('filmSeek(48)'); ok(G.w.document.querySelector('#f-title').style.opacity === '0' && G.w.document.querySelector('#f-cast').style.opacity === '0' && G.w.document.querySelector('#f-av-lena').style.visibility === 'visible', 'a scene that is over stays hidden even where its parts were shown');
+      G.E('filmSeek(49.3); filmPlay()'); for (let i = 0; i < 80 && G.E('Film.open'); i++) await sleep(50);
+      ok(!G.E('Film.open') && !G.w.document.querySelector('.overlay') && G.E('UI.tab') === 'learn', 'played to the end, the film goes back into the app by itself');
+      ok(!G.w.document.body.classList.contains('film-cover'), 'and the page behind it is back');
+      G.E('UI.tab = "me"; render()');
+      const wb = [...G.w.document.querySelectorAll('#app button')].find(b => b.textContent.includes('Watch the intro film'));
+      wb.click(); ok(G.E('Film.open') && !G.E('Film.setup') && G.w.document.querySelectorAll('.overlay').length === 1, 'Me opens the film');
+      [...G.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Close').click();
+      ok(!G.E('Film.open') && !G.w.document.querySelector('.overlay') && G.E('UI.tab') === 'me' && G.w.document.querySelector('#app').textContent.includes('Watch the intro film'), 'closing it returns to Me as it was');
+      G.E('UI.tab = "learn"; render()');
+    }
+    { /* the film as video: every bird has one, each matches the film as it is now, and the app plays the learner's own */
+      const FV = require(path.join(ROOT, 'dev', 'film.js')), man = FV.readManifest(), birds = Object.keys(G.E('MASCOTS'));
+      ok(JSON.stringify(G.E('MEDIA.film.birds').slice().sort()) === JSON.stringify(birds.slice().sort()), 'every bird learners can pick has a film video');
+      for (const id of birds){ try { await G.E('loadMascot(' + JSON.stringify(id) + ')'); } catch (e) {} }
+      ok(G.E('pipSVG("happy", 100, undefined, Bird.birds.rojo)').includes('data-s="patchL"') && !G.E('Bird.birds.rojo.slots.find(s => s.id === "patchL").showWith'), 'Rojo keeps the patches round its eyes when Kakadu loaded first (no bird changes the shared draw order)');
+      const stale = birds.filter(id => { const f = path.join(ROOT, 'media', 'film', id + '.mp4'), m = man.birds && man.birds[id]; return !fs.existsSync(f) || fs.statSync(f).size < 100000 || !m || m.print !== FV.filmPrint(G.E(FV.PRINT_EXPR(id)), ROOT); });
+      ok(!stale.length, 'each film video matches the film as it is now (if not, run node dev/film.js): ' + stale.join(', '));
+      G.E('openFilm({ autoplay: false })');
+      const v = G.w.document.querySelector('.overlay.film video.f-video');
+      ok(v && v.getAttribute('src') === 'media/film/pip.mp4' && v.muted && !G.w.document.querySelector('.overlay.film .f-scene') && G.E('Film.mode') === 'video', 'the film plays as video, the learner’s bird’s own');
+      ok(!G.w.document.querySelector('.overlay.film input[type=range], .overlay.film .f-play') && G.w.document.querySelectorAll('.overlay.film .ov-foot button').length === 1, 'no pause or scrubbing: the one button is the way on');
+      G.E('filmSeek(20)'); ok(Math.abs(v.currentTime - 20) < 0.01, 'the video follows the film’s clock');
+      /* a video that isn't ready yet: the film and the song wait (with a loading sign), then start with it */
+      G.E('Object.defineProperty(Film.video, "readyState", { configurable: true, get: () => 1 }); filmPlay()');
+      ok(G.E('Film.pending') && !G.w.document.querySelector('.overlay.film .film-big').hidden && G.E('Song.mode') !== 'film', 'a video still loading: the film and the song wait');
+      G.E('Object.defineProperty(Film.video, "readyState", { configurable: true, get: () => 4 }); Film.video.dispatchEvent(new Event("canplay"))');
+      ok(!G.E('Film.pending') && G.E('Film.playing') && G.w.document.querySelector('.overlay.film .film-big').hidden, 'and it starts once the video can play');
+      /* away from the app it waits; back again, it carries on */
+      G.E('Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange"))');
+      ok(!G.E('Film.playing') && G.E('Film.away'), 'leaving the app pauses the film');
+      G.E('Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState');
+      ok(G.E('Film.playing') && !G.E('Film.away'), 'and coming back carries on');
+      /* a video that fails: the live film takes over at the same moment */
+      G.E('filmSeek(12); Film.video.dispatchEvent(new Event("error"))');
+      ok(G.E('Film.mode') === 'live' && G.w.document.querySelector('.overlay.film .f-scene') && !G.w.document.querySelector('.overlay.film video') && G.w.document.querySelector('#f-av-lena').style.visibility === 'visible', 'a video that can’t play hands over to the live film, where it was');
+      G.E('endFilm("close")');
+      G.E('S.settings.mascot = "kiwi"; openFilm({ autoplay: false })');
+      ok(G.w.document.querySelector('.overlay.film video').getAttribute('src') === 'media/film/kiwi.mp4', 'a learner with Kiwi sees Kiwi’s film');
+      G.E('endFilm("close"); S.settings.mascot = "pip"; render()');
+    }
+    { /* first time: the film opens from the welcome screen and flows straight on into setup's first question */
+      const O = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: false } } } });
+      for (let i = 0; i < 100 && !O.w.document.querySelector('.film-card'); i++) await sleep(25);
+      O.w.document.querySelector('.film-card').click();
+      ok(O.E('Film.open') && O.E('Film.setup') && O.w.document.querySelectorAll('.overlay').length === 1 && O.w.document.querySelector('.overlay.film'), 'the film opens over the welcome screen and takes its place');
+      ok([...O.w.document.querySelectorAll('.overlay.film .ov-foot button')].some(b => b.textContent === 'Continue'), 'in onboarding the film’s button says Continue');
+      O.E('filmSeek(49.3)'); for (let i = 0; i < 80 && O.E('Film.open'); i++) await sleep(50);
+      ok(!O.E('Film.open') && O.E('Onb.open') && O.E('Onb.step') === 1 && O.w.document.querySelectorAll('.overlay').length === 1 && /What do you want to learn/.test(O.w.document.querySelector('.overlay.onb').textContent), 'played to the end, it flows into setup’s first question');
+      ok(O.P.S.settings.filmSeen && !O.P.S.settings.onboarded, 'the film is remembered, and setup is still to do');
+      O.E('Onb.step = 0; drawOnb()'); O.w.document.querySelector('.film-card').click(); O.E('filmSeek(20)');
+      [...O.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Continue').click();
+      ok(!O.E('Film.open') && O.E('Onb.step') === 1 && O.w.document.querySelectorAll('.overlay.onb').length === 1, 'Continue skips the rest and goes on into setup');
+      console.log('page errors (O):', O.errors.length ? O.errors.slice(0, 5) : 'none'); ok(!O.errors.length, 'no page errors O');
+      O.dom.window.close();
+    }
+    ok(G.w.document.querySelector('.hero .pip [data-s="beak"]') && G.w.document.querySelector('.hero .pip [data-s="crest2"]'), 'Pip is a parrot');
+    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); const rg = e.rig; rg.render(1);  Rig.setHorizon(20); for (let i = 0; i < 40; i++) rg.render(0.05); const hb = Rig.compile(rg.def).byId.head.i; const tilted = rg.frame.chans[hb].r; Rig.setHorizon(90); for (let i = 0; i < 40; i++) rg.render(0.05); const capped = rg.frame.chans[hb].r; Rig.setHorizon(0); for (let i = 0; i < 80; i++) rg.render(0.05); return [tilted, capped, rg.frame.chans[hb].r]; })()');
+      ok(r[0] > 15 && r[0] < 25 && r[1] > 25 && r[1] < 32 && Math.abs(r[2]) < 8, 'the head holds level against a turned screen, within reason: ' + r); }
+    ok(G.E('Rig.validate(PIP).length') === 0, 'Pip rig validates: ' + G.E('Rig.validate(PIP).join("; ")'));
+    for (const m of G.E('PIP_MOODS')){
+      ok(G.E('!!PIP.moods[' + JSON.stringify(m) + ']'), 'the rig has the mood ' + m);
+      const s = G.E('pipSVG(' + JSON.stringify(m) + ')'); ok(s.includes('data-s="wingL"') && !/NaN|undefined/.test(s), 'pip mood ' + m);
+    }
+    { const el = G.E('(() => { const e = pip("oops", 60); document.body.append(e); setPipMood(e, "cheer"); return e.rig.mood; })()'); ok(el === 'cheer', 'a live Pip changes mood ' + el); }
+    { const r = G.E('(() => { pipTaps = 0; const e = pip("happy", 60, { lang: "de" }); document.body.append(e); e.click(); const hop = e.rig.playing("hop"); e.click(); return [hop, e.rig.mood, e.rig.home]; })()');
+      ok(r[0] && r[1] === 'wave' && r[2] === 'happy', 'tapping Pip takes turns: a hop, then a wave ' + JSON.stringify(r)); }
+    { const r = G.E('(() => { const e = pip("sleep", 60, { lang: "de" }); document.body.append(e); e.click(); return e.rig.mood; })()'); ok(r === 'wow', 'a sleeping Pip wakes with a start when tapped: ' + r); }
+    { const r = G.E('(() => { const e = pip("dance", 60, { tap: false, moveFor: 1 }); document.body.append(e); e.rig._frame(0, 0.05); return e.rig.playing("dance"); })()'); await sleep(40);   // one frame first: the rig's clock starts at 0, and a stop stamped at 0 reads as "not stopped"
+      ok(r && !G.E('[...document.querySelectorAll(".pip")].pop().rig.playing("dance")'), 'moveFor ends a looping move'); }
+    // a move stopped before the rig's first frame (clock at 0) must still stop
+    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); e.rig.play("dance", { loop: true }); e.rig.stop("dance"); e.rig._frame(0, 0.05); return e.rig.playing("dance"); })()');
+      ok(r === false, 'rig: a move stopped before the first frame stops'); }
+    // a mood's looping clip ends with the mood: after the hello wave the bird rests, its wing still, not waving on
+    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); const R = e.rig, wr = R.def.bones.findIndex(b => b.id === "wingR");' +
+        ' R.set("wave"); const a = R.playing("wave"); let flap = 0; for (let i = 0; i < 20; i++){ R._frame(0, 0.05); flap = Math.max(flap, Math.abs(R.frame.chans[wr].r)); }' +
+        ' R.set("dance"); const b = [R.playing("wave"), R.playing("dance")]; R.set("happy"); const c = R.playing("dance");' +
+        ' let rest = 0; for (let i = 0; i < 40; i++){ R._frame(0, 0.05); if (i > 14) rest = Math.max(rest, Math.abs(R.frame.chans[wr].r)); } return [a, b, c, flap, rest]; })()');
+      ok(r[0] === true && r[1][0] === false && r[1][1] === true && r[2] === false, 'a mood’s looping clip ends when the mood changes ' + JSON.stringify(r));
+      ok(r[3] > 20 && r[4] < 3, 'the far wing waves in the wave and hangs still after it (' + r[3].toFixed(1) + '° then ' + r[4].toFixed(1) + '°)'); }
+    if (G.E('pipMoodNow()') === 'happy'){ G.E('UI.tab = "learn"; UI.animate = true; render()'); await sleep(400); ok(G.E('document.querySelector(".hero .pip").rig.mood') === 'wave', 'Pip waves hello on Learn'); }
+    console.log('page errors (G):', G.errors.length ? G.errors.slice(0, 5) : 'none'); ok(!G.errors.length, 'no page errors G');
+    G.dom.window.close();
+  }
+  /* ---------- 9b. your bird: the other birds' rigs, the picker in Me, loading a picked bird, unknown birds ---------- */
+  {
+    const B = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    ok(B.P.S.settings.mascot === 'pip' && B.E('mascot().name') === 'Pip', 'Pip is the bird by default');
+    ok(B.E('Object.keys(Bird.birds).join()') === 'pip', 'only Pip’s part sheet loads at first: ' + B.E('Object.keys(Bird.birds).join()'));
+    B.E('UI.tab = "me"; render()');
+    const card = B.w.document.querySelector('.bird-card');
+    ok(card && card.textContent.includes('Pip is a parrot') && card.querySelector('.pip[data-bird="pip"]'), 'Me shows your bird');
+    [...card.querySelectorAll('button')].find(b => b.textContent === 'Choose your bird').click();
+    const opts = () => [...B.w.document.querySelectorAll('.sheet .bird-opt')];
+    ok(opts().length === 5 && opts()[0].getAttribute('aria-checked') === 'true' && !opts()[0].disabled, 'the picker lists five birds, Pip chosen');
+    for (let i = 0; i < 100 && opts().some(o => o.disabled); i++) await sleep(25);
+    ok(opts().every(o => !o.disabled && o.querySelector('.pip')), 'every bird loads in the picker');
+    ok(B.E('Object.keys(MASCOTS).every(id => Bird.birds[id] && Rig.validate(Bird.birds[id]).length === 0)'), 'every bird’s rig validates');
+    for (const id of ['kiwi', 'mango', 'kakadu', 'rojo']){
+      // a wing's drawing follows its angle, so one on its way up or down is never the folded wing rotated into a blade
+      ok(B.E('Bird.birds.' + id + '.swaps.map(w => w.slot).sort().join()') === 'wingL,wingR', id + ': both wings swap their drawing by angle');
+      const r = B.E('(() => { const e = pip("happy", 60, { tap: false, def: Bird.birds.' + id + ' }); document.body.append(e); const R = e.rig, wr = R.def.bones.findIndex(b => b.id === "wingR");' +
+        ' R.set("wave"); for (let i = 0; i < 12; i++) R._frame(0, 0.05); R.set("happy"); let rest = 0; for (let i = 0; i < 40; i++){ R._frame(0, 0.05); if (i > 14) rest = Math.max(rest, Math.abs(R.frame.chans[wr].r)); } e.remove(); return rest; })()');
+      ok(r < 3, id + ': its wing hangs still after the hello wave (' + r.toFixed(1) + '°)');
+    }
+    ok(B.E('Object.keys(MASCOTS).every(id => PIP_MOODS.every(m => !/NaN|undefined/.test(pipSVG(m, 72, null, Bird.birds[id]))))'), 'every bird draws every mood');
+    opts().find(o => o.dataset.bird === 'kiwi').click();
+    ok(opts().find(o => o.dataset.bird === 'kiwi').getAttribute('aria-checked') === 'true' && B.P.S.settings.mascot === 'pip', 'tapping a bird picks it, not saved yet');
+    const ts0 = B.P.S.settings.ts;
+    [...B.w.document.querySelectorAll('.sheet-actions button')].find(b => b.textContent === 'Save').click(); await sleep(250);
+    ok(B.P.S.settings.mascot === 'kiwi' && B.P.S.settings.ts >= ts0, 'Save keeps Kiwi');
+    ok(B.w.document.querySelector('.bird-card .pip[data-bird="kiwi"] .rig-kiwi') && B.w.document.querySelector('.profile .pip[data-bird="kiwi"]'), 'Me now shows Kiwi');
+    ok(B.w.document.querySelector('#toast').textContent.includes('Kiwi'), 'a toast says Kiwi is learning with you');
+    ok(B.E('avatar("pip", 40).querySelector(".rig-kiwi") && avatar("pip", 40, null, true).querySelector(".rig-pip")'), 'cast avatars show your bird; a friend’s Pip picture stays Pip');
+    ok(B.E('cast("pip").name') === 'Kiwi' && B.E('cast("pip").pitch') === B.E('MASCOTS.kiwi.pitch') && B.E('cast("lena").name') === 'Lena', 'Kiwi speaks for Pip, in its own voice');
+    ok(B.E('(() => { Object.assign(Talk, { who: "pip", lang: "de", level: "A1", scen: { prompt: "x" } }); return talkInstructions(); })()').includes('Your name is Kiwi. You are a cheerful, curious budgie'), 'Talk’s persona is your bird');
+    B.E('openFilm({ autoplay: false, live: true }); filmSeek(6)');
+    ok(B.w.document.querySelector('.film-cap').textContent === 'Meet Kiwi, a budgie who loves to repeat after you.' && B.w.document.querySelector('#f-bi-kiwi .rig-kiwi'), 'the film stars your bird: ' + B.w.document.querySelector('.film-cap').textContent);
+    B.E('endFilm(false)'); await sleep(50);
+    console.log('page errors (B2):', B.errors.length ? B.errors.slice(0, 5) : 'none'); ok(!B.errors.length, 'no page errors B2');
+    B.dom.window.close();
+    // a learner who picked Kakadu sees Kakadu from the first screen
+    const K = await makeDom({ seed: { 'parlance.v2': { v: 6, settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0', mascot: 'kakadu' } } } });
+    for (let i = 0; i < 100 && !K.w.document.querySelector('.hero .pip'); i++) await sleep(25);
+    ok(K.w.document.querySelector('.hero .pip[data-bird="kakadu"] [data-s="crest2"]') && K.E('Object.keys(Bird.birds).sort().join()') === 'kakadu,pip', 'a picked bird loads before the first screen');
+    console.log('page errors (K):', K.errors.length ? K.errors.slice(0, 5) : 'none'); ok(!K.errors.length, 'no page errors K');
+    K.dom.window.close();
+    // a bird from a newer version is kept, and drawn as Pip
+    const U = await makeDom({ seed: { 'parlance.v2': { v: 6, settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', mascot: 'phoenix' } } } });
+    ok(U.P.S.settings.mascot === 'phoenix' && U.E('mascotId()') === 'pip' && U.w.document.querySelector('.hero .pip[data-bird="pip"]'), 'an unknown bird is kept and drawn as Pip');
+    ok(U.E('mergeCore({ settings: { mascot: "phoenix", ts: 2 } }, { settings: { mascot: "pip", ts: 1 } }).settings.mascot') === 'phoenix', 'merges keep a bird this version doesn’t know');
+    console.log('page errors (U):', U.errors.length ? U.errors.slice(0, 5) : 'none'); ok(!U.errors.length, 'no page errors U');
+    U.dom.window.close();
+  }
+  /* ---------- 10. theme song: home loop, film score, settings, fallbacks ---------- */
+  {
+    const M = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    const D = M.w.document, E = M.E;
+    for (const src of E('MEDIA.song.sources.map(x => x.src)')) ok(fs.existsSync(path.join(ROOT, src)), 'song file is in the app folder: ' + src);
+    ok(E('songSrc()') === E('MEDIA.song.sources[0].src'), 'falls back to the first source when the browser won\'t say');
+    ok(M.P.S.settings.homeMusic === true && E('Song.mode') === 'off', 'home music is on by default and silent until the first tap');
+    ok(D.querySelector('.top .music-btn.on'), 'music button on Home');
+    D.body.dispatchEvent(new M.w.Event('pointerdown', { bubbles: true })); await sleep(700);
+    ok(E('Song.unlocked') && E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop'), 'first tap starts the looping song on Learn');
+    ok(Math.abs(E('Song.vol') - E('homeVol()')) < 1e-9 && E('homeVol()') < 0.5, 'plays softly ' + E('homeVol()'));
+    { /* a spoken word starts inside the tap, with the song turned down (not off); a voice that won't start gets one retry
+         with the language's standard voice, then a one-time hint */
+      let mode = 'ok'; const said = [];
+      const synth = { speaking: false, pending: false, paused: false, resumed: 0, getVoices: () => [], resume(){ this.resumed++; this.paused = false; }, cancel(){},
+        speak(u){ said.push({ text: u.text, voice: u.voice ? u.voice.name : '', lang: u.lang, playing: !E('Song.el.paused'), duck: E('Song.duck') });
+          const plain = !u.voice && u.lang.length === 2;   // asking for just the language, like "de"
+          if (mode === 'ok' || (mode === 'standard' && !u.voice) || (mode === 'nolang' && plain)) setTimeout(() => { u.onstart && u.onstart(); setTimeout(() => u.onend && u.onend(), 20); }, 10);
+          else if (mode === 'nolang' || mode === 'refused') setTimeout(() => u.onerror && u.onerror({ error: 'language-unavailable' }), 5); } };
+      M.w.speechSynthesis = synth; M.w.SpeechSynthesisUtterance = function(t){ this.text = t; };
+      E('Voice.list = [{ name: "Anna (Premium)", lang: "de-DE", voiceURI: "anna" }]; Voice.wait = 120; Voice.hinted = false');
+      const p1 = E('speak("Hallo", "de")');
+      ok(said.length === 1 && said[0].text === 'Hallo' && said[0].voice === 'Anna (Premium)' && said[0].playing && said[0].duck === E('MEDIA.song.duck'), 'a spoken word starts at once, inside the tap, with the song turned down but still playing ' + JSON.stringify(said));
+      ok(await p1 === true, 'and it reports that it spoke'); await sleep(50);
+      ok(E('Song.duck') === 1 && E('Song.mode') === 'home' && !E('Song.el.paused'), 'then the song comes back up');
+      mode = 'standard'; said.length = 0;
+      ok(await E('speak("Danke", "de")') === true && said.length === 2 && said[0].voice === 'Anna (Premium)' && said[1].voice === '', 'a voice that won’t start gets one more try with the standard voice ' + JSON.stringify(said));
+      ok(!E('Voice.hinted'), 'no hint when the retry works');
+      mode = 'none'; said.length = 0;
+      ok(await E('speak("Bitte", "de")') === false && said.length === 2 && E('Voice.hinted') && D.querySelector('#toast').textContent.includes('silent mode'), 'when nothing plays, a hint says what to check');
+      E('Voice.hinted = false'); said.length = 0;
+      const first = E('speak("Eins", "de")'); mode = 'ok'; const second = E('speak("Zwei", "de")');
+      ok(await first === null && await second === true && !E('Voice.hinted'), 'a word cut off by the next tap isn’t a failure');
+      // a phone without the exact voice: the engine refuses it, and the plain language plays straight away
+      mode = 'nolang'; said.length = 0; E('Voice.list = []; Voice.hinted = false');
+      const t0 = Date.now();
+      ok(await E('speak("Morgen", "de")') === true && said.length === 2 && said[0].lang === 'de-DE' && said[1].lang === 'de' && Date.now() - t0 < 100 && !E('Voice.hinted'),
+        'when the phone refuses the exact voice, the plain language plays right away ' + JSON.stringify(said));
+      mode = 'refused'; said.length = 0;
+      ok(await E('speak("Abend", "de")') === false && E('Voice.lastError') === 'language-unavailable' && D.querySelector('#toast').textContent.includes('no German voice'), 'and if it has no voice at all, the hint says so: ' + D.querySelector('#toast').textContent);
+      ok(await E('speakTest("de")') === 'language-unavailable' && E('audioResultText("language-unavailable", "de")').includes('no German voice'), 'Me → Sound’s voice test gives the same reason');
+      mode = 'ok'; ok(await E('speakTest("de")') === 'ok', 'and says when sound works');
+      E('Voice.list = [{ name: "Anna (Premium)", lang: "de-DE", voiceURI: "anna" }]');
+      synth.speaking = true; said.length = 0; const late = E('speak("Gut", "de")');
+      ok(!said.length, 'while a word is still playing, the next one waits a moment after cancelling it (Chrome can drop it otherwise)'); synth.speaking = false;
+      ok(await late === true && said.length === 1 && said[0].text === 'Gut', 'and then plays');
+      synth.paused = true; await E('speak("Tschüss", "de")');
+      ok(synth.resumed === 1 && !synth.paused, 'a voice engine left paused is woken first');
+      E('Film.open = true; Song.mode = "film"; songDuck(true)'); ok(E('Song.duck') === E('MEDIA.song.duck') && E('Song.mode') === 'film', 'under the intro film a voice turns the song down too');
+      E('songDuck(false); Film.open = false; Song.mode = "home"; Voice.list = []'); ok(E('Song.duck') === 1, 'and it comes back up'); await sleep(300);
+    }
+    const tab = name => [...D.querySelectorAll('.tab')].find(b => b.textContent.includes(name)).click();
+    E('Song.el.currentTime = 42'); const plays0 = E('window.__plays');
+    for (const name of ['Stories', 'Review', 'Talk', 'Me']){
+      tab(name); await sleep(400);
+      ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.currentTime') === 42 && E('window.__plays') === plays0, 'the song keeps playing on ' + name + ', from the same spot');
+      ok(D.querySelector('.top .music-btn.on'), 'music button on ' + name);
+    }
+    ok(D.querySelector('#set-homeMusic') && D.querySelector('#music-vol'), 'Me → Sound has the music switch and volume');
+    const mv = D.querySelector('#music-vol'); mv.value = '0.3'; mv.dispatchEvent(new M.w.Event('input')); await sleep(50);
+    ok(E('Song.mode') === 'home' && Math.abs(E('Song.vol') - E('homeVol()')) < 1e-9 && Math.abs(M.P.S.settings.musicVol - 0.3) < 1e-9, 'while it plays, the slider sets its volume');
+    D.querySelector('.top .music-btn').click(); await sleep(800);
+    ok(!M.P.S.settings.homeMusic && E('Song.mode') === 'off' && E('Song.el.paused') && D.querySelector('.top .music-btn:not(.on)'), 'music button turns it off');
+    const mv2 = D.querySelector('#music-vol'); mv2.value = '0.35'; mv2.dispatchEvent(new M.w.Event('input')); await sleep(50);
+    ok(E('Song.mode') === 'preview' && !E('Song.el.paused') && Math.abs(M.P.S.settings.musicVol - 0.35) < 1e-9, 'with music off, moving the slider previews the song');
+    await sleep(2600); ok(E('Song.mode') === 'off' && E('Song.el.paused'), 'preview stops on its own');
+    D.querySelector('.top .music-btn').click(); await sleep(400);
+    ok(M.P.S.settings.homeMusic && E('Song.mode') === 'home' && !E('Song.el.paused'), 'and back on');
+    E('Song.el.currentTime = 50'); tab('Learn'); await sleep(500);
+    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.currentTime') === 50, 'back on Learn, it carries on from the same spot');
+    D.querySelector('.hero .btn-primary').click(); await sleep(800);
+    ok(E('Run.active') && E('Song.mode') === 'off' && E('Song.el.paused'), 'song stops when a lesson starts');
+    E('Run.active = false; closeOverlay(true); render()'); await sleep(500);
+    ok(E('Song.mode') === 'home' && E('Song.el.currentTime') === 50, 'resumes after the lesson, where it paused');
+    E('openFilm({ autoplay: false })'); await sleep(300);
+    ok(E('Song.mode') === 'off', 'home music stops when the film opens');
+    E('filmSeek(10)'); E('filmPlay()'); await sleep(30);
+    ok(E('Song.mode') === 'film' && E('Film.usingSong') && Math.abs(E('Song.el.currentTime') - 10) < 0.05 && !E('Song.el.loop'), 'film plays the song from its playhead');
+    E('filmSeek(20)'); ok(Math.abs(E('Song.el.currentTime') - 20) < 0.05, 'seeking the film moves the song');
+    E('Song.el.currentTime = 24'); await sleep(80); ok(Math.abs(E('Film.t') - 24) < 0.3, 'the film follows the song clock ' + E('Film.t'));
+    const muteBtn = D.querySelector('.f-mute'); muteBtn.click(); await sleep(250); ok(E('Song.el.paused') && E('Film.muted'), 'sound off stops the song'); muteBtn.click(); await sleep(30); ok(!E('Song.el.paused'), 'sound on restarts it');
+    E('filmPause()'); await sleep(300); ok(E('Song.el.paused'), 'pause stops the song');
+    E('endFilm(false)'); await sleep(1000);
+    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop'), 'home music resumes after the film');
+    /* with music on, a film closed while it plays hands its song on: it carries on softly behind the app, from the same spot */
+    E('openFilm({ autoplay: false }); filmSeek(30); filmPlay()'); await sleep(30);
+    const plays1 = E('window.__plays');
+    E('endFilm("cta")');
+    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop') && Math.abs(E('Song.el.currentTime') - 30) < 0.5 && E('Song.gliding'), 'closing the film hands its song on to the app');
+    await sleep(1900);
+    ok(!E('Song.gliding') && Math.abs(E('Song.vol') - E('homeVol()')) < 0.01 && E('window.__plays') === plays1 && !E('Song.el.paused'), 'it settles at the home volume without starting over');
+    E('Song.local = false; Song.el.dispatchEvent(new Event("error"))');
+    ok(E('Song.failed') && E('Song.mode') === 'off', 'a broken song file fails quietly');
+    E('openFilm({ autoplay: false })'); E('filmPlay()');
+    ok(!E('Film.usingSong') && E('Music.nodes.length') > 0, 'the film falls back to its synthesized score'); E('filmPause(); endFilm(false)');
+    ok(E('cleanSettings({ musicVol: 5 }).musicVol') === 1 && E('cleanSettings({ homeMusic: false }).homeMusic') === false && E('cleanSettings({}).homeMusic') === true && E('cleanSettings({}).musicVol') === 0.6, 'music settings are cleaned');
+    console.log('page errors (M):', M.errors.length ? M.errors.slice(0, 5) : 'none'); ok(!M.errors.length, 'no page errors M');
+    M.dom.window.close();
+  }
+  {
+    /* the local-copy path: the song is fetched once, played from a blob, and its volume runs through Web Audio */
+    const N = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
+    const E = N.E;
+    N.w.fetch = async () => new N.w.Response(new Uint8Array([0, 1, 2, 3]));
+    N.w.URL.createObjectURL = () => 'blob:parlance-song';
+    E('Song.fetching = null; songPrefetch()'); await sleep(50);
+    ok(E('Song.url') === 'blob:parlance-song', 'song fetched into a local copy');
+    E('songEl()'); ok(E('Song.local') && E('Song.el.getAttribute("src")') === 'blob:parlance-song', 'element plays the local copy');
+    E('Song.volFixed = true');   // like an iPhone, where an audio element's volume can't be set
+    E('Song.el.dispatchEvent(new Event("canplay"))');
+    ok(E('Song.routed') && N.w.__routed === E('Song.el'), 'on iPhone the volume runs through Web Audio');
+    E('Song.vol = 0.4; songApply(0.1)'); ok(Math.abs(E('Song.gain.gain.value') - 0.4) < 1e-9, 'gain follows the volume');
+    const N2 = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
+    N2.w.fetch = async () => new N2.w.Response(new Uint8Array([0])); N2.w.URL.createObjectURL = () => 'blob:refused';
+    N2.E('Song.fetching = null; songPrefetch()'); await sleep(50); N2.E('songEl(); Song.el.dispatchEvent(new Event("error"))');
+    ok(!N2.E('Song.failed') && !N2.E('Song.local') && /media\/abc-adventure\.mp4$/.test(N2.E('Song.el.getAttribute("src")')), 'if the local copy is refused, it plays the file directly');
+    // Android and desktop: the element's own volume works, so the song stays out of Web Audio (where it could drown the voice)
+    const N3 = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
+    N3.w.fetch = async () => new N3.w.Response(new Uint8Array([0, 1])); N3.w.URL.createObjectURL = () => 'blob:parlance-song';
+    N3.E('Song.fetching = null; songPrefetch()'); await sleep(50); N3.E('songEl(); Song.el.dispatchEvent(new Event("canplay"))');
+    ok(!N3.E('songVolumeFixed()') && !N3.E('Song.routed') && !N3.w.__routed, 'where the element sets its own volume, the song stays out of Web Audio');
+    N3.E('Song.vol = 0.4; Song.duck = 0.25; songApply(0.1)'); ok(Math.abs(N3.E('Song.el.volume') - 0.1) < 1e-9, 'and its volume (turned down under a voice) is set on the element');
+    N3.dom.window.close();
+    ok(!N.errors.length && !N2.errors.length, 'no page errors N ' + JSON.stringify(N.errors.concat(N2.errors).slice(0, 3)));
+    N.dom.window.close(); N2.dom.window.close();
+  }
+  /* ---------- 10b. recorded voices: what gets recorded, playing a clip, and the device voice for everything else ---------- */
+  {
+    const R = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    const E = R.E, P = R.P, W = R.w;
+    const lines = P.voiceLines(), keyOf = (lang, who, t) => lang + '|' + who + '|' + P.recKey(t), have = new Set(lines.map(l => keyOf(l[0], l[1], l[2])));
+    ok(have.size === lines.length && lines.every(l => l[2] && !l[2].includes('___')), 'each recorded line is there once, with no blanks in it');
+    const miss = [], need = (lang, who, t) => { if (!have.has(keyOf(lang, who, t))) miss.push(lang + ' ' + who + ': ' + t); };
+    for (const lang of LANG_IDS){
+      for (const u of P.COURSE[lang].units) for (const l of u.lessons){
+        for (const x of [...l.vocab, ...l.sentences]) for (const t of [x.t, ...x.alt]){ need(lang, 'narrator', t); W.tileTokens(t).forEach(w => need(lang, 'narrator', w)); }
+        l.blanks.forEach(b => need(lang, 'narrator', W.blankSaid(b))); l.tip.examples.forEach(x => need(lang, 'narrator', x.t));
+      }
+      for (const st of P.STORIES) if (st.lang === lang) for (const it of st.items) if (it.who){ need(lang, it.who, it.t); W.tileTokens(it.t).forEach(w => need(lang, 'narrator', w)); }
+      for (const id of Object.keys(E('MASCOTS'))) [...E('Object.values(PIP_SAYS.' + lang + ').flat()'), E('birdHello("' + id + '", "' + lang + '")')].forEach(t => need(lang, id, t));   // every bird says the same lines, and its hello
+      need(lang, 'narrator', E('LANGS.' + lang + '.test'));
+      const packs = new Set(lines.filter(l => l[0] === lang).map(l => l[3])), unitPacks = P.COURSE[lang].units.map(u => u.lessons[0].id);
+      ok([...packs].every(p => p === lang + '-common' || p === lang + '-stories' || unitPacks.includes(p)) && lines.find(l => l[0] === lang)[3] === lang + '-common', lang + ' lines sit in common, unit and story packs');
+      const voice = E('MEDIA.voice.' + lang), speakers = new Set(lines.filter(l => l[0] === lang).map(l => l[1]));
+      ok([...speakers].every(w => voice[w] && voice[w].startsWith(lang + '-')) && Object.values(voice).every(v => /^[a-z]{2}-[A-Z]{2}-/.test(v)), lang + ' every speaker has a ' + lang + ' voice: ' + [...speakers].join(', '));
+    }
+    ok(!miss.length, 'every line the course can say is recorded ' + JSON.stringify(miss.slice(0, 4)));
+    ok(E('recKey("  Wie geht’s?  ")') === 'wie geht\'s?' && E('recKey("Guten  Morgen")') === E('recKey("guten morgen")'), 'lines match whatever their case, spacing and apostrophes');
+    ok(E('cleanSettings({}).natural') === true && E('cleanSettings({ natural: false }).natural') === false, 'natural voices are on by default');
+    // a fake index and packs
+    const pack = Uint8Array.from({ length: 40 }, (_, i) => i);
+    const idx = { v: 1, lang: 'de', packs: ['de-common.mp3', 'de-1-1.mp3', 'de-stories.mp3'], voices: {
+      narrator: { name: 'n', rate: 1, lines: { [P.recKey('Guten Morgen')]: [1, 5, 10], [P.recKey(E('LANGS.de.test'))]: [0, 0, 4], [P.recKey('Kaputt')]: [1, 30, 99], [P.recKey('Super!')]: [0, 4, 6] } },
+      pip: { name: 'p', rate: 1, lines: { [P.recKey('Super!')]: [0, 20, 6] } },
+      lena: { name: 'l', rate: 1, lines: { [P.recKey('Guten Morgen')]: [1, 15, 10], [P.recKey('Einen Kaffee, bitte.')]: [2, 0, 8] } } } };
+    const fetched = []; W.fetch = async url => { fetched.push(url); if (url === 'media/voice/de.json') return new W.Response(JSON.stringify(idx)); if (/^media\/voice\/de-[\w-]+\.mp3$/.test(url)) return new W.Response(pack); return new W.Response('', { status: 404 }); };
+    const blobs = []; W.URL.createObjectURL = b => { blobs.push(b); return 'blob:clip' + blobs.length; }; W.URL.revokeObjectURL = () => {};
+    E('delete Rec.idx.de; delete Rec.loading.de'); await E('recIndex("de")');   // the index main.js loads at start, now with the fake fetch
+    E('window.__dev = 0; const _sd = speakDevice; speakDevice = function(){ window.__dev++; return _sd.apply(this, arguments); }');
+    const bytesOf = async b => [...new Uint8Array(await b.arrayBuffer())];
+    const played = async (call, expect) => {   // runs a speak() call, checks the clip's bytes, then ends it
+      const before = blobs.length; const pr = E(call); await sleep(40);
+      const got = blobs.length > before ? await bytesOf(blobs[blobs.length - 1]) : null;
+      ok(got && JSON.stringify(got) === JSON.stringify([...pack.slice(expect[0], expect[0] + expect[1])]) && E('Rec.el.getAttribute("src")') === 'blob:clip' + blobs.length && !E('Rec.el.paused'), call + ' plays its clip ' + JSON.stringify(got));
+      E('Rec.el.dispatchEvent(new Event("ended"))'); return pr;
+    };
+    ok(await played('speak("Guten Morgen", "de")', [5, 10]) === true, 'a recorded line resolves once it has played');
+    ok(fetched.includes('media/voice/de.json') && fetched.filter(u => u === 'media/voice/de-1-1.mp3').length === 1, 'the index and the pack are fetched once');
+    await played('speak("guten  morgen", "de", false, CAST.lena)', [15, 10]);
+    await played('speak("Guten Morgen", "de", false, CAST.weber)', [5, 10]);   // no recording of hers: the narrator's
+    E('S.settings.speed = "relaxed"'); await played('speak("Guten Morgen", "de")', [5, 10]); ok(E('Rec.el.playbackRate') === 0.78, 'relaxed speed plays it slower');
+    E('S.settings.speed = "normal"'); await played('speak("Guten Morgen", "de", true)', [5, 10]); ok(E('Rec.el.playbackRate') === 0.7 && E('Rec.el.preservesPitch') === true, 'the slow button slows it without lowering it');
+    ok(E('__dev') === 0, 'none of that used the device voice');
+    // Relaxed has to be heard (follow-ups): a clip at 0.78 against 1, the device voice slower in step, a rate Chrome reset put back, and the Web Audio fallback slowed too
+    E('S.settings.speed = "normal"'); await played('speak("Guten Morgen", "de")', [5, 10]); ok(E('Rec.el.playbackRate') === 1, 'follow-ups: normal speed plays a clip at 1');
+    { const src = fs.readFileSync(path.join(ROOT, 'js', 'core', 'audio.js'), 'utf8'), m = /speed === 'relaxed' \? ([\d.]+) : ([\d.]+)\)\) \* \(\(vo/.exec(src);
+      ok(m && +m[2] === 0.96 && +m[1] / +m[2] <= 0.78, 'follow-ups: the device voice is slower on Relaxed in step with the clips: ' + (m && m[1] + ' vs ' + m[2])); }
+    E('S.settings.speed = "relaxed"');
+    { const pr = E('speak("Guten Morgen", "de")'); await sleep(40);
+      E('Rec.el.playbackRate = 1; Rec.el.dispatchEvent(new Event("playing"))');
+      ok(E('Rec.el.playbackRate') === 0.78, 'follow-ups: a rate Chrome reset when the source loaded is put back when it starts playing');
+      E('Rec.el.dispatchEvent(new Event("ended"))'); await pr; }
+    { const run = async rate => E('(async () => { const old = SFX.ctx, src = { connect(){}, start(){}, stop(){}, playbackRate: { value: 1 }, detune: { value: 0 } }; window.__bsrc = src;'
+        + ' SFX.ctx = { state: "running", destination: {}, decodeAudioData: (b, yes) => { yes({ duration: 1 }); }, createBufferSource: () => src };'
+        + ' const pr = recBuffer(new ArrayBuffer(4), ' + rate + ', Rec.gen); await new Promise(r => setTimeout(r, 20)); if (src.onended) src.onended(); const out = await pr; SFX.ctx = old; return out; })()');
+      ok(await run(0.78) === true && Math.abs(E('__bsrc.playbackRate.value') - 0.9) < 1e-6 && E('__bsrc.detune.value') === 0, 'follow-ups: the Web Audio fallback plays Relaxed at a milder 0.9 (detune stays 0: it would cancel the slowdown)');
+      ok(await run(0.7) === null && await run(1) === true && E('__bsrc.playbackRate.value') === 1, 'follow-ups: the Web Audio fallback leaves slow to the device voice and normal at full speed'); }
+    E('S.settings.speed = "normal"');
+    let n = blobs.length;
+    ok(await E('speak("Etwas ganz Neues", "de")') === false && E('__dev') === 1 && blobs.length === n, 'a line with no recording uses the device voice');
+    ok(await E('speak("Kaputt", "de")') === false && E('__dev') === 2, 'a clip past the end of its pack uses the device voice');
+    E('S.settings.natural = false'); ok(await E('speak("Guten Morgen", "de")') === false && E('__dev') === 3 && blobs.length === n, 'with natural voices off, the device voice speaks'); E('S.settings.natural = true');
+    // one voice at a time: a new line or closing the screen stops the one playing
+    const first = E('speak("Guten Morgen", "de")'); await sleep(40); const second = E('speak("Guten Morgen", "de", false, CAST.lena)'); await sleep(40);
+    ok(await first === null && E('Rec.el.getAttribute("src")') === 'blob:clip' + blobs.length, 'a new line takes over from the one playing');
+    E('closeOverlay(true)'); ok(await second === null && E('Rec.el.paused'), 'closing the screen stops the voice');
+    const raced = [E('speak("Guten Morgen", "de")'), E('speak("Guten Morgen", "de", false, CAST.lena)')]; await sleep(40);
+    ok(await raced[0] === null && E('__dev') === 3, 'a line still loading gives way to the next'); E('Rec.el.dispatchEvent(new Event("ended"))'); await raced[1];
+    // the packs a story needs are fetched when it opens; Me → Test voice plays the recording
+    E('recWarm("de", ["Einen Kaffee, bitte."])'); await sleep(30); ok(fetched.includes('media/voice/de-stories.mp3'), 'opening a story fetches its pack');
+    const t = E('speakTest("de")'); await sleep(40); E('Rec.el.dispatchEvent(new Event("ended"))'); ok(await t === 'recorded', 'Test voice plays the recorded voice');
+    // when the element can't play: the device voice, or Web Audio for a local copy it refuses
+    const MP = W.HTMLMediaElement.prototype, play = MP.play;
+    MP.play = function(){ return Promise.reject(Object.assign(new Error('needs a tap'), { name: 'NotAllowedError' })); };
+    ok(await E('speak("Guten Morgen", "de")') === false && E('__dev') === 4 && !E('Rec.done'), 'if the browser won’t play it, the device voice speaks'); MP.play = play;
+    const refused = E('speak("Guten Morgen", "de")'); await sleep(40); E('Rec.el.dispatchEvent(new Event("error"))');
+    ok(await refused === false && E('Rec.noBlob') && E('__dev') === 5, 'a refused local copy goes to Web Audio, and without it to the device voice'); E('Rec.noBlob = false');
+    // the first tap unlocks the voice element silently; an index that isn't there means the device voice
+    R.w.document.body.dispatchEvent(new W.Event('pointerdown', { bubbles: true })); await sleep(30);
+    ok(E('Rec.unlocked') && E('Rec.el.paused') && !E('Rec.el.muted'), 'the first tap unlocks the voice element and leaves it ready');
+    E('delete Rec.idx.es; delete Rec.loading.es'); ok(await E('speak("Hola", "es")') === false && E('__dev') === 6, 'before its index loads, a language speaks with the device voice at once');
+    await sleep(30); ok(E('Rec.idx.es') === null && await E('speak("Hola", "es")') === false && E('__dev') === 7, 'and without a Spanish index, it stays with the device voice');
+    // the birds: the learner's bird speaks in its own recorded voice; one not recorded yet uses the device voice at its pitch
+    ok(E('recWho(cast("pip"))') === 'pip' && E('recWho(CAST.pip)') === 'pip' && E('recWho(MASCOTS.kiwi)') === 'kiwi' && E('recWho(Object.assign({ id: "rojo" }, MASCOTS.rojo))') === 'rojo' && E('recWho(CAST.lena)') === 'lena' && E('recWho()') === 'narrator', 'each bird’s voice is its own');
+    await played('speak("Super!", "de", false, cast("pip"))', [20, 6]);
+    ok(await E('speak("Super!", "de", false, MASCOTS.kiwi)') === false && E('__dev') === 8, 'a bird with no recordings yet uses the device voice, not the narrator’s recording');
+    E('Rec.idx.de.voices.kiwi = { name: "k", rate: 1, lines: { "super!": [0, 30, 5] } }'); await played('speak("Super!", "de", false, MASCOTS.kiwi)', [30, 5]);
+    // Me → Sound
+    [...R.w.document.querySelectorAll('.tab')].find(b => b.textContent.includes('Me')).click(); await sleep(400);
+    ok(R.w.document.querySelector('#set-natural') && R.w.document.querySelector('label[for="voice-sel"]').textContent === 'German device voice', 'Me → Sound has the natural voices switch and the device voice');
+    ok(!R.errors.length, 'no page errors R ' + JSON.stringify(R.errors.slice(0, 3)));
+    R.dom.window.close();
+    // the recordings in the repo, if any: every pack is there and every clip is inside its pack and starts on an mp3 frame
+    for (const lang of LANG_IDS){
+      const f = path.join(ROOT, 'media', 'voice', lang + '.json'); if (!fs.existsSync(f)) continue;
+      const ix = JSON.parse(fs.readFileSync(f, 'utf8')), packs = ix.packs.map(p => fs.existsSync(path.join(ROOT, 'media', 'voice', p)) ? fs.readFileSync(path.join(ROOT, 'media', 'voice', p)) : null);
+      ok(packs.every(Boolean), lang + ' every pack in the index is in media/voice');
+      let bad = 0, clips = 0; for (const v of Object.values(ix.voices)) for (const [p, s, len] of Object.values(v.lines)){ clips++; const b = packs[p]; if (!b || s + len > b.length || b[s] !== 0xFF || (b[s + 1] & 0xE0) !== 0xE0) bad++; }
+      ok(!bad, lang + ' every clip sits inside its pack on an mp3 frame (' + bad + ' bad of ' + clips + ')');
+      const covered = lines.filter(l => l[0] === lang && ((ix.voices[l[1]] || {}).lines || {})[P.recKey(l[2])]).length, all = lines.filter(l => l[0] === lang).length;
+      console.log('recorded voices ' + lang + ': ' + covered + ' of ' + all + ' lines');
+    }
+    // recording must never cost anything: the script's monthly cap stays under Google's free million, and no month went past it
+    const cap = +((fs.readFileSync(path.join(ROOT, 'dev', 'voices.js'), 'utf8').match(/MONTH_CAP = (\d+)/) || [])[1]);
+    ok(cap > 0 && cap <= 900000, 'dev/voices.js stops each month at ' + cap + ' characters, under the free 1,000,000');
+    const usageFile = path.join(ROOT, 'dev', 'voice-usage.json');
+    if (fs.existsSync(usageFile)){ const u = JSON.parse(fs.readFileSync(usageFile, 'utf8')); ok(u.months && Object.entries(u.months).every(([m, n]) => /^\d{4}-\d{2}$/.test(m) && n >= 0 && n <= cap), 'every month of recording stayed under the cap ' + JSON.stringify(u.months)); }
+  }
+  /* ---------- 11. the web version: accounts and the database through Supabase (fake server) ---------- */
+  {
+    const store = new Map([['content/config', { kind: 'config', latest: '99.0.0' }]]);
+    const sb = fakeSupabase(store, { google: true });
+    // signed out: live content still arrives, progress stays in this browser, the tutor stays Claude-only
+    const W1 = await makeDom({ web: sb, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    for (let i = 0; i < 60 && !W1.w.document.getElementById('update-banner'); i++) await sleep(25);
+    ok(W1.E('Web.on') && W1.E('Remote.ready') && W1.E('Remote.status') === 'local', 'web version runs signed out: ' + W1.E('Remote.status'));
+    ok(W1.w.document.getElementById('update-banner'), 'live content reaches signed-out visitors');
+    ok(!W1.E('aiOn()'), 'the tutor stays Claude-only on the web');
+    // the web version points at Claude, and can hand a scene or a lesson to Claude, ChatGPT or Gemini
+    for (const tab of ['talk', 'learn', 'me']){
+      W1.E('UI.tab=' + JSON.stringify(tab) + '; render()');
+      const app = W1.w.document.querySelector('#app');
+      ok([...app.querySelectorAll('a')].some(a => a.href === 'https://claude.ai/artifact/8ZNHqMUCms2THTSfDkTp72' && a.target === '_blank'), 'the ' + tab + ' tab links to Parlance in Claude on the web');
+    }
+    W1.E('UI.tab="talk"; render()');
+    { const card = () => W1.w.document.querySelector('#app .convo-card'), btn = () => card() && card().querySelector('button');
+      ok(!!card() && card().textContent.includes('Practice without the tutor') && btn().textContent.trim() === 'Go to Stories', 'conversation entry: web Talk offers practice without the tutor (no story read: Go to Stories)');
+      btn().click(); ok(W1.E('UI.tab') === 'stories', 'conversation entry: Go to Stories opens Stories');
+      W1.P.S.langs.de.stories['de-s1'] = { at: '2026-10-11', score: 1, times: 1 }; W1.E('UI.tab="talk"; render()');
+      ok(btn().textContent.trim() === 'Practice conversations' && card().textContent.includes('no tutor needed'), 'conversation entry: web Talk starts the practice once a story is read');
+      delete W1.P.S.langs.de.stories['de-s1']; W1.E('UI.tab="talk"; render()'); }
+    W1.w.document.querySelector('.scen').click();
+    { const links = [...W1.w.document.querySelectorAll('.sheet .ai-picker a')].map(a => a.href);
+      ok(links.length === 3 && links[0].startsWith('https://claude.ai/new?q=') && links[1].startsWith('https://chatgpt.com/?q=') && links[2] === 'https://gemini.google.com/app', 'a Talk scene opens in Claude, ChatGPT or Gemini: ' + links.join(' ')); 
+      ok(decodeURIComponent(links[0].split('?q=')[1]).includes('German') && decodeURIComponent(links[0].split('?q=')[1]).includes('barista'), 'the scene prompt carries the language and the role'); }
+    [...W1.w.document.querySelectorAll('.sheet button')].find(b => b.textContent === 'Close').click(); await sleep(200);
+    W1.E('UI.tab="learn"; render()');
+    ok(W1.w.document.querySelectorAll('.gen .ai-picker a').length === 3, 'lessons on demand can be handed to a chat app on the web');
+    W1.E('UI.tab="me"; render()');
+    ok([...W1.w.document.querySelectorAll('#app p')].some(p => p.textContent.includes('practice any Talk scene in Claude, ChatGPT or Gemini')) && [...W1.w.document.querySelectorAll('#app button')].some(b => b.textContent.trim() === 'Go to Talk'), 'Me on the web points to Talk scenes in chat apps');
+    ok([...W1.w.document.querySelectorAll('#app .setrow')].some(r => r.textContent.includes('Tutor grading') && r.textContent.includes('Needs Parlance in Claude. On the web version, Parlance checks your typed answers on its own.')), 'on the web, tutor grading says it needs Parlance in Claude');
+    [...W1.w.document.querySelectorAll('#app button')].find(b => b.textContent.trim() === 'Go to Talk').click();
+    ok(W1.E('UI.tab') === 'talk', 'Go to Talk opens Talk');
+    W1.E('UI.tab="me"; render()');
+    W1.P.S.langs.de.done['de-1-1'] = { at: '2026-10-11', acc: 1, times: 1 }; W1.E('touch("de")');
+    W1.E('UI.tab="me"; render()');
+    ok(W1.w.document.querySelector('#sync-status').textContent.includes('Sign in to sync'), 'web sync copy when signed out');
+    { const av = W1.w.document.querySelector('.profile .avatar'), link = [...W1.w.document.querySelectorAll('.profile button')].find(b => b.textContent === 'Sign in');
+      ok(av && av.querySelector('svg') && !av.textContent.trim() && link, 'signed out with no name: a person in the avatar, not a letter, and a way to sign in'); }
+    // email sign-in is off for now (WEB.email): the sheet offers Google only
+    W1.w.document.querySelector('.web-acct button').click(); await sleep(40);
+    { const s0 = W1.w.document.querySelector('.sheet'), shown = el => !el.closest('[hidden]'), bs = [...s0.querySelectorAll('button')], g = bs.find(b => b.textContent === 'Continue with Google');
+      ok(g && shown(g) && g.classList.contains('btn-primary') && [...s0.querySelectorAll('input')].every(i => !shown(i)) && !bs.some(b => shown(b) && /^(Sign in|Create account|New here\? Create an account|Forgot your password\?)$/.test(b.textContent)) && !shown(s0.querySelector('.web-or')), 'with email off, sign-in is Google only');
+      bs.find(b => b.textContent === 'Not now').click(); await sleep(200); }
+    ok(!W1.w.document.querySelector('.sheet'), 'sheet closed');
+    // the email code stays, behind the switch
+    W1.E('WEB.email = true');
+    W1.w.document.querySelector('.web-acct button').click(); await sleep(40);
+    const sh = W1.w.document.querySelector('.sheet'), btn = t => [...sh.querySelectorAll('button')].find(b => b.textContent === t), [nameIn, emailIn, passIn] = sh.querySelectorAll('input');
+    ok(btn('Continue with Google') && !btn('Continue with Google').hidden, 'Google button shows when the project has it on');
+    ok(btn('Continue with Google').classList.contains('btn-primary') && btn('Sign in').classList.contains('btn-quiet') && sh.querySelector('.web-or').textContent === 'or use email', 'Google leads when it is on; email comes second');
+    emailIn.value = 'ana@example.com'; passIn.value = 'wrong password'; btn('Sign in').click(); await sleep(40);
+    ok(sh.querySelector('.web-msg').textContent.includes('don’t match'), 'wrong password explained: ' + sh.querySelector('.web-msg').textContent);
+    sb.opts.mail = false; btn('Forgot your password?').click(); await sleep(40);
+    ok(!sb.recovers.length && sh.querySelector('.web-msg').textContent.includes('Continue with Google'), 'with no email service, forgot password points to Google: ' + sh.querySelector('.web-msg').textContent);
+    sb.opts.mail = true; btn('Forgot your password?').click(); await sleep(40);
+    ok(sb.recovers.length === 1 && sb.recovers[0].email === 'ana@example.com' && /^https:\/\/parlance\.test\//.test(sb.recovers[0].redirect) && sh.querySelector('.web-msg').textContent.includes('on its way'), 'forgot password sends a reset link back to Parlance ' + JSON.stringify(sb.recovers));
+    btn('New here? Create an account').click();
+    ok(!nameIn.hidden && btn('Create account'), 'create-account mode asks for a name');
+    nameIn.value = 'Ana'; passIn.value = 'short'; btn('Create account').click(); await sleep(20);
+    ok(sh.querySelector('.web-msg').textContent.includes('8 or more'), 'password length checked');
+    let reloads = 0; W1.w.webReload = () => { reloads++; };
+    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(450);
+    ok(reloads === 1 && sb.users.size === 1, 'account created, page reloads');
+    const keep1 = storageOf(W1.w);
+    ok(keep1['parlance.web.session'] && JSON.parse(keep1['parlance.v2']).langs.de.done['de-1-1'], 'session and progress kept in this browser');
+    ok(!W1.errors.length, 'no page errors W1 ' + JSON.stringify(W1.errors.slice(0, 3)));
+    W1.dom.window.close();
+    // after the reload: signed in, synced, named; what was done before signing in moves into the account
+    const uid = [...sb.users.keys()][0];
+    const W2 = await makeDom({ web: sb, storage: keep1 });
+    for (let i = 0; i < 60 && W2.E('Remote.status') !== 'synced'; i++) await sleep(25);
+    ok(W2.E('Remote.status') === 'synced' && W2.E('Remote.uid') === uid, 'signed in and synced: ' + W2.E('Remote.status'));
+    ok(store.has('data/users/' + uid + '/de') && JSON.parse(store.get('data/users/' + uid + '/de').blob).done['de-1-1'], 'progress from before signing in went to the account');
+    ok(W2.E('Me.name') === 'Ana' && sb.profiles.get(uid) === 'Ana', 'name comes from the account');
+    W2.E('UI.tab="me"; render()');
+    ok(W2.w.document.querySelector('.web-acct').textContent.includes('ana@example.com') && W2.w.document.querySelector('#sync-status').textContent.includes('Parlance account'), 'Me shows the account');
+    ok(W2.w.document.querySelector('.profile .avatar').textContent === 'A' && W2.w.document.querySelector('.profile h1').textContent === 'Ana' && ![...W2.w.document.querySelectorAll('.profile button')].length, 'signed in: your initial and name, no sign-in link');
+    await W2.E('queueFeedback({ id: "fw1", at: 1, type: "idea", text: "More food words", ctx: {} })');
+    ok(store.get('feedback/' + uid) && store.get('feedback/' + uid).items[0].text === 'More food words', 'feedback reaches the database');
+    let denied = null; try { await W2.E('Live.db.doc("content/x").set({ kind: "pack" })'); } catch (e) { denied = e; }
+    ok(denied && denied.code === 'invalid_argument' && !store.has('content/x'), 'learners can’t write live content: ' + JSON.stringify(denied));
+    ok(!W2.E('Live.owner') && !W2.E('studioAvailable()'), 'no Studio for learners');
+    const oldToken = W2.E('Web.session.access_token'); W2.E('Web.session.expires_at = 0');
+    W2.P.S.langs.de.xp = (W2.P.S.langs.de.xp || 0) + 5; W2.E('touch("de")'); await W2.E('syncNow()');
+    ok(W2.E('Web.session.access_token') !== oldToken && W2.E('Remote.status') === 'synced' && JSON.parse(store.get('data/users/' + uid + '/de').blob).xp >= 5, 'an expired session renews itself');
+    const keep2 = storageOf(W2.w);
+    ok(!W2.errors.length, 'no page errors W2 ' + JSON.stringify(W2.errors.slice(0, 3)));
+    W2.dom.window.close();
+    // the owner gets Studio and live content, then signs out
+    sb.owners.add(uid);
+    const W3 = await makeDom({ web: sb, storage: keep2 });
+    for (let i = 0; i < 60 && !W3.E('Live.owner'); i++) await sleep(25);
+    ok(W3.E('studioAvailable()'), 'the owner gets Studio on the web');
+    await W3.E('openStudio()');
+    ok(W3.E('Studio.fb.length') === 1 && W3.E('Studio.names')[uid] === 'Ana', 'Studio reads feedback and learner names');
+    W3.E('closeStudio()');
+    await W3.E('setConfig({ latest: "4.9.9" })');
+    ok(store.get('content/config').latest === '4.9.9', 'the owner writes live content');
+    W3.E('UI.tab="me"; render()');
+    let outs = 0; W3.w.webReload = () => { outs++; };
+    W3.w.localStorage.setItem('parlance.genmiss', '{"de":["Haus"]}');
+    [...W3.w.document.querySelectorAll('.web-acct button')].find(b => b.textContent === 'Sign out').click(); await sleep(60);
+    ok(W3.w.localStorage.getItem('parlance.genmiss') === null, 'signing out clears the missed-articles list too');
+    ok(outs === 1 && !W3.E('Web.session') && !W3.w.localStorage.getItem('parlance.web.session'), 'signing out forgets the session');
+    ok(!W3.errors.length, 'no page errors W3 ' + JSON.stringify(W3.errors.slice(0, 3)));
+    W3.dom.window.close();
+    // coming back from Google: the session arrives in the URL fragment, and Google's photo becomes the avatar
+    const t = sb.issue(uid); sb.users.get(uid).meta.avatar_url = 'https://lh3.googleusercontent.com/a/ana';
+    const W4 = await makeDom({ web: sb, hash: '#access_token=' + t.access_token + '&expires_in=3600&refresh_token=' + t.refresh_token + '&token_type=bearer' });
+    for (let i = 0; i < 60 && W4.E('Remote.status') !== 'synced'; i++) await sleep(25);
+    ok(W4.E('Remote.status') === 'synced' && W4.E('Web.session.user.id') === uid && W4.w.location.hash === '', 'Google sign-in lands signed in, URL cleaned');
+    ok(W4.P.S.langs.de.done['de-1-1'], 'account progress loads on a new device');
+    W4.E('UI.tab="me"; render()');
+    { const img = W4.w.document.querySelector('.profile img.avatar'); ok(img && img.getAttribute('src') === 'https://lh3.googleusercontent.com/a/ana' && img.getAttribute('referrerpolicy') === 'no-referrer', 'Google photo as the avatar');
+      if (img) img.dispatchEvent(new W4.w.Event('error'));
+      ok(W4.w.document.querySelector('.profile .avatar').textContent === 'A', 'a photo that won’t load falls back to your initial'); }
+    // changing your name, and saving a backup file
+    W4.E('openWebName()'); await sleep(20);
+    const nameSheet = [...W4.w.document.querySelectorAll(".sheet")].pop(), newNameIn = nameSheet.querySelector("input");
+    ok(newNameIn && newNameIn.value === "Ana", "name sheet starts with your name");
+    newNameIn.value = "Anita"; [...nameSheet.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); await sleep(60);
+    ok(sb.users.get(uid).meta.name === 'Anita' && sb.profiles.get(uid) === 'Anita' && W4.E('Me.name') === 'Anita', 'name changed in the account, profile and greeting');
+    let saved = null; W4.w.URL.createObjectURL = () => 'blob:parlance'; W4.w.URL.revokeObjectURL = () => {};
+    W4.w.HTMLAnchorElement.prototype.click = function(){ saved = this.download; };
+    W4.E('UI.tab="me"; render()');
+    const dlBtn = [...W4.w.document.querySelectorAll('button')].find(b => b.textContent === 'Download a backup file');
+    ok(!!dlBtn, 'the web version offers a backup file');
+    if (dlBtn){ dlBtn.click(); await sleep(120); }
+    ok(/^parlance-backup-\d{4}-\d\d-\d\d\.txt$/.test(saved || ''), 'backup file saved: ' + saved);
+    ok(!W4.errors.length, 'no page errors W4 ' + JSON.stringify(W4.errors.slice(0, 3)));
+    W4.dom.window.close();
+    // back from a password-reset email: signed in, then asked for a new password
+    const rt = sb.issue(uid);
+    const W5 = await makeDom({ web: sb, hash: '#access_token=' + rt.access_token + '&expires_in=3600&refresh_token=' + rt.refresh_token + '&token_type=bearer&type=recovery' });
+    for (let i = 0; i < 80 && ![...W5.w.document.querySelectorAll('.sheet h3')].some(x => x.textContent === 'Set a new password'); i++) await sleep(25);
+    const pwSheet = [...W5.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Set a new password');
+    ok(!!pwSheet && W5.E('Web.session.user.id') === uid, 'reset link signs in and asks for a new password');
+    if (pwSheet){ pwSheet.querySelector('input').value = 'a brand new password'; [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click(); await sleep(60); }
+    ok(sb.users.get(uid).password === 'a brand new password', 'new password saved');
+    ok(!W5.errors.length, 'no page errors W5 ' + JSON.stringify(W5.errors.slice(0, 3)));
+    W5.dom.window.close();
+    // Home Screen: iPhone Safari gets the Share tip, the installed app doesn't, Chrome's install prompt becomes a button
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const homeCard = async opts => { const X = await makeDom({ web: sb, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } }, ...opts }); await sleep(60); X.E('UI.tab="me"; render()'); return X; };
+    const H1 = await homeCard({ ua: IPHONE });
+    const iosBtn = H1.w.document.querySelector('.web-home button');
+    ok(iosBtn && iosBtn.textContent === 'Add to Home Screen', 'iPhone Safari gets an Add to Home Screen button too');
+    if (iosBtn){ iosBtn.click(); await sleep(30); }
+    const help = H1.w.document.querySelector('.sheet .hs-steps');
+    ok(help && help.querySelectorAll('.hs-step').length === 3 && /Tap Share/.test(help.textContent) && /Add to Home Screen/.test(help.textContent) && H1.w.document.querySelector('.web-home'), 'and it shows Safari’s steps');
+    H1.dom.window.close();
+    const H2 = await homeCard({ ua: IPHONE, standalone: true });
+    ok(!H2.w.document.querySelector('.web-home'), 'no tip once Parlance opens from the Home Screen');
+    H2.dom.window.close();
+    const H3 = await homeCard({});
+    ok(!H3.w.document.querySelector('.web-home'), 'no tip on a browser that can’t install');
+    let prompted = 0; const ev = new H3.w.Event('beforeinstallprompt'); ev.prompt = async () => { prompted++; };
+    H3.w.dispatchEvent(ev); H3.E('render()');
+    const addBtn = [...H3.w.document.querySelectorAll('.web-home button')].find(b => b.textContent === 'Add to Home Screen');
+    ok(!!addBtn, 'Chrome’s install prompt is offered in Me');
+    if (addBtn){ addBtn.click(); await sleep(30); }
+    ok(prompted === 1 && !H3.w.document.querySelector('.web-home'), 'the button installs once, then the card goes away');
+    ok(!H3.errors.length && !H1.errors.length, 'no page errors H ' + JSON.stringify(H3.errors.concat(H1.errors).slice(0, 3)));
+    H3.dom.window.close();
+    // the web build: a full page that turns the web host on, with a manifest and icons
+    require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'dev', 'web.js')], { cwd: ROOT });
+    const built = fs.readFileSync(path.join(ROOT, 'dist', 'index.html'), 'utf8'), manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'manifest.webmanifest'), 'utf8'));
+    ok(built.startsWith('<!doctype html>') && built.includes('window.PARLANCE_WEB = true') && built.includes('rel="manifest"') && built.includes('rel="apple-touch-icon" href="media/icons/icon-180.png"'), 'web build page');
+    // vercel.json's Content-Security-Policy allows the build's one inline script by hash: if that script changes, the page would load with no scripts
+    {
+      const inline = [...built.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+      const csp = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')).headers[0].headers.find(h => h.key === 'Content-Security-Policy').value;
+      const hash = s => "'sha256-" + require('crypto').createHash('sha256').update(s).digest('base64') + "'";
+      ok(inline.length === 1 && csp.includes(hash(inline[0])), 'the CSP hash matches the web build’s inline script (' + inline.length + ' inline: ' + inline.map(hash).join(' ') + ')');
+      ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(built.replace(/<script>[\s\S]*?<\/script>/, '')), 'no other inline scripts in the web build');
+      ok(!/unsafe-eval|script-src[^;]*unsafe-inline/.test(csp), 'the CSP never allows eval or inline scripts');
+    }
+    ok(manifest.display === 'standalone' && /^#[0-9A-F]{6}$/i.test(manifest.theme_color) && manifest.icons.every(i => fs.existsSync(path.join(ROOT, 'dist', i.src))) && fs.existsSync(path.join(ROOT, 'dist', 'media', 'icons', 'icon-180.png')), 'web manifest and icons ' + JSON.stringify(manifest.icons.map(i => i.src)));
+  }
+  /* ---------- 12. friends: invites, the league, duels, cheers, removing (learners sharing one database) ---------- */
+  {
+    const store = new Map();
+    const seed = () => ({ 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', filmSeen: true } } });
+    const btnIn = (root, t) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === t);
+    const lastSheet = X => [...X.w.document.querySelectorAll('.sheet-back:not(.out) .sheet')].pop();
+    const started = async X => { for (let i = 0; i < 80 && !X.E('Social.started'); i++) await sleep(25); };
+    const M = await makeDom({ claude: fakeClaude(store, { uid: 'u_matt', name: 'Matt Colfax' }), seed: seed() });
+    const A = await makeDom({ claude: fakeClaude(store, { uid: 'u_ana', name: 'Ana López' }), seed: seed() });
+    await started(M); await started(A);
+    ok(M.E('Social.started') && A.E('Social.started') && M.E('socialState()') === 'ok', 'friends start once signed in');
+    // the tab: an intro, then your card and an invite
+    M.E('UI.tab="friends"; render()');
+    const md = M.w.document;
+    const tabBtn = [...md.querySelectorAll('.tab')].find(b => b.textContent.includes('Friends'));
+    ok(md.querySelectorAll('.tab').length === 6 && tabBtn && tabBtn.getAttribute('aria-current') === 'page', 'Friends has its own tab');
+    ok(md.querySelector('.fr-hero') && md.querySelector('.fr-hero').textContent.includes('Learn with friends') && md.querySelector('.fr-privacy'), 'friends intro explains who sees your card');
+    btnIn(md.querySelector('.fr-hero'), 'Invite a friend').click(); await sleep(40);
+    let sh = lastSheet(M);
+    ok(sh && sh.querySelector('#fr-name') && sh.querySelector('#fr-name').value === 'Matt' && sh.querySelectorAll('.fr-bird').length === M.E('BIRDS.length') && M.E('BIRDS.length') >= 17 && sh.querySelector('.fr-bird[aria-label="Kiwi"]'), 'card setup starts with your first name and a choice of pictures');
+    [...sh.querySelectorAll('.fr-bird')].find(b => b.getAttribute('aria-label') === 'Jonas').click();
+    btnIn(lastSheet(M), 'Continue').click(); await sleep(450);
+    const mattCard = [...store.keys()].find(k => k.startsWith('cards/u_matt/'));
+    ok(mattCard && /^cards\/u_matt\/[A-Za-z0-9]{24}\/card$/.test(mattCard) && store.get(mattCard).name === 'Matt' && store.get(mattCard).bird === 'jonas', 'card published at a secret path: ' + mattCard);
+    sh = lastSheet(M);
+    const invite = sh && sh.querySelector('textarea') ? sh.querySelector('textarea').value : '';
+    const mattCode = M.E('myCode()');
+    ok(/^Pc1\.[A-Za-z0-9]{24}\.u_matt$/.test(mattCode) && invite.includes(mattCode) && invite.includes('claude.ai/artifact/'), 'invite carries the code and the link: ' + invite);
+    btnIn(sh, 'Copy invite') && M.w.document.querySelectorAll('.sheet-back').forEach(b => b.remove());
+    // Ana pastes the whole message
+    A.E('UI.tab="friends"; render()');
+    const ad = A.w.document;
+    btnIn(ad.querySelector('.fr-hero'), 'I have an invite').click(); await sleep(40);
+    lastSheet(A).querySelector('#fr-name').value = 'Ana';
+    btnIn(lastSheet(A), 'Continue').click(); await sleep(450);
+    sh = lastSheet(A);
+    ok(sh && sh.querySelector('h3').textContent === 'Add a friend', 'after the card, the invite box opens');
+    sh.querySelector('textarea').value = 'P' + 'c1.nope';
+    btnIn(sh, 'Add friend').click(); await sleep(60);
+    ok(sh.querySelector('.web-msg').textContent.includes('doesn’t look like a Parlance invite'), 'a broken invite is explained');
+    sh.querySelector('textarea').value = invite;
+    btnIn(sh, 'Add friend').click(); await sleep(300);
+    ok(A.E('friendIds()').includes('u_matt') && A.E('friendName("u_matt")') === 'Matt', 'Ana added Matt from his invite');
+    for (let i = 0; i < 60 && !M.E('friendIds().includes("u_ana")'); i++) await sleep(25);
+    ok(M.E('friendIds().includes("u_ana")'), 'Matt got Ana back through his inbox');
+    for (let i = 0; i < 40 && [...store.keys()].some(k => k.startsWith('inbox/')); i++) await sleep(25);
+    ok(![...store.keys()].some(k => k.startsWith('inbox/')), 'inbox notes are cleared once read');
+    ok(M.P.S.badges.friend && A.P.S.badges.friend, 'both get the first-friend badge');
+    // the league
+    A.E('addXP(40, "de")'); await A.E('socialPublish(true)');
+    await M.E('socialRefresh(true)'); M.E('UI.tab="friends"; render()');
+    let rows = [...md.querySelectorAll('.fr-league li')];
+    ok(rows.length === 2 && rows[0].textContent.includes('Ana') && rows[0].textContent.includes('40') && rows[1].textContent.includes('You'), 'league ranks Ana first by XP: ' + rows.map(r => r.textContent).join(' | '));
+    M.E('addXP(55, "de")');
+    btnIn(md, 'Goal days').click();
+    rows = [...md.querySelectorAll('.fr-league li')];
+    ok(rows[0].textContent.includes('Matt') && /1\s*goal day/.test(rows[0].textContent), 'goal days rank you first once your goal is met: ' + rows.map(r => r.textContent).join(' | '));
+    btnIn(md, 'Streak').click();
+    ok(md.querySelector('.fr-league .flame'), 'streak league');
+    // a duel: Matt challenges, Ana accepts
+    btnIn(md, 'Challenge a friend').click(); await sleep(30);
+    sh = lastSheet(M);
+    btnIn(sh, 'Most lessons').click();
+    btnIn(lastSheet(M), 'Send challenge').click(); await sleep(200);
+    const did = Object.keys(M.P.S.social.duels)[0];
+    ok(did && M.P.S.social.duels[did].state === 'pending' && store.get(M.E('cardPath(Remote.uid, S.social.secret)')).duels.length === 1, 'challenge sent');
+    await A.E('socialRefresh(true)'); A.E('render()');
+    ok(A.E('socialAlerts()') === 1 && ad.querySelector('.tab .badge.dot[aria-label="New from friends"]'), 'Ana sees the challenge, with a dot on the tab');
+    const al = ad.querySelector('.fr-alert');
+    ok(al && al.textContent.includes('Matt challenged you') && al.textContent.includes('Most lessons'), 'challenge card: ' + (al && al.textContent));
+    btnIn(al, 'Accept').click(); await sleep(200);
+    const ad1 = A.P.S.social.duels[did];
+    ok(ad1 && ad1.state === 'on' && ad1.start === A.E('today()') && ad1.end === A.E('addDays(today(), 6)'), 'Ana accepted: the week starts today');
+    await M.E('socialRefresh(true)');
+    ok(M.P.S.social.duels[did].state === 'on' && M.P.S.social.duels[did].end === ad1.end, 'Matt picks up the dates from Ana’s card');
+    A.E('bumpQuest("lessons", 2); addXP(1, "de")'); await A.E('socialPublish(true)');
+    await M.E('socialRefresh(true)'); M.E('render()');
+    const duelBox = md.querySelector('.fr-duel');
+    ok(duelBox && duelBox.textContent.includes('You vs Ana') && duelBox.textContent.includes('Ana is ahead') && duelBox.textContent.includes('7 days left'), 'duel shows the score: ' + (duelBox && duelBox.textContent));
+    ok(M.E('socialChallenge') && btnIn(md, 'Challenge a friend'), 'challenge button stays');
+    // the week ends: Matt did more lessons, so Matt wins
+    const past = M.E('addDays(today(), -8)'), pastEnd = M.E('addDays(today(), -2)');
+    for (const X of [M, A]){ X.E('Object.assign(S.social.duels[' + JSON.stringify(did) + '], { start: ' + JSON.stringify(past) + ', end: ' + JSON.stringify(pastEnd) + ' })'); }
+    M.E('S.days[' + JSON.stringify(M.E('addDays(today(), -3)')) + '] = { xp: 30, met: true, q: { lessons: 4 } }'); await M.E('socialPublish(true)');
+    A.E('S.days[' + JSON.stringify(A.E('addDays(today(), -3)')) + '] = { xp: 12, met: false, q: { lessons: 1 } }'); await A.E('socialPublish(true)');
+    const xpBefore = M.P.S.langs.de.xp;
+    await M.E('socialRefresh(true)');
+    const res = M.P.S.social.past[did];
+    ok(res && res.me === 4 && res.them === 1 && M.P.S.social.duels[did].state === 'done', 'duel settled: ' + JSON.stringify(res));
+    ok(M.P.S.langs.de.xp === xpBefore + M.E('XP.duelWin') && M.P.S.badges.rival, 'the winner gets bonus XP and a badge');
+    M.E('render()');
+    ok(md.querySelector('.fr-duel.done.won') && md.querySelector('.fr-duel.done').textContent.includes('You beat Ana'), 'finished duel shows the result');
+    await M.E('socialRefresh(true)');
+    ok(M.P.S.langs.de.xp === xpBefore + M.E('XP.duelWin'), 'the bonus is paid once');
+    await A.E('socialRefresh(true)');
+    ok(A.P.S.social.past[did] && A.P.S.social.past[did].me === 1 && A.P.S.social.past[did].them === 4, 'Ana sees the same result from her side');
+    // cheers
+    await M.E('socialCheer("u_ana")');
+    await A.E('socialRefresh(true)'); A.E('UI.tab="friends"; render()');
+    const ch = ad.querySelector('.fr-alert.cheer');
+    ok(ch && ch.textContent.includes('Matt cheered you on'), 'Ana sees Matt’s cheer');
+    btnIn(ch, 'Cheer back').click(); await sleep(150);
+    ok(!ad.querySelector('.fr-alert.cheer') && A.P.S.social.cheers.u_matt === A.E('today()') && A.E('socialAlerts()') === 0, 'cheering back clears the card');
+    await M.E('socialRefresh(true)');
+    ok(M.E('cheerFrom("u_ana")'), 'Matt gets the cheer back');
+    // a friend's sheet
+    M.E('UI.tab="friends"; render()');
+    [...md.querySelectorAll('.fr-league li')].find(li => li.textContent.includes('Ana')).querySelector('button').click(); await sleep(30);
+    sh = lastSheet(M);
+    ok(sh && sh.querySelector('h3').textContent === 'Ana' && sh.querySelector('.fr-week') && sh.textContent.includes('1 won, 0 lost'), 'friend sheet with the week and your duel record: ' + (sh && sh.textContent));
+    M.w.document.querySelectorAll('.sheet-back').forEach(b => b.remove());
+    // a duel settled more than a week after it ended: the account still holds it as "on", and it must not pay again
+    M.E('S.social.duels.dLate = { id: "dLate", a: Remote.uid, b: "u_ana", metric: "xp", at: Date.now() - 20 * DAY_MS, u: Date.now() - 18 * DAY_MS, state: "on", start: addDays(today(), -18), end: addDays(today(), -12) }');
+    M.E('S.days[addDays(today(), -14)] = { xp: 50, met: true, q: { lessons: 2 } }');
+    await M.E('syncNow(true)');
+    ok(JSON.parse(store.get('data/users/u_matt/social').blob).duels.dLate.state === 'on', 'the account holds the late duel as on');
+    const lateXP = M.P.S.langs.de.xp, lateDay = M.E('todayXP()'), lateTotal = M.E('S.days[today()].xp'), lateBonus = M.E('S.days[today()].bonus || 0');
+    for (let i = 0; i < 3; i++){ await M.E('socialRefresh(true)'); await sleep(30); await M.E('syncNow(true)'); await sleep(30); }
+    ok(M.P.S.social.past.dLate && M.P.S.social.past.dLate.me === 50, 'the late duel is settled: ' + JSON.stringify(M.P.S.social.past.dLate));
+    ok(M.P.S.langs.de.xp === lateXP + M.E('XP.duelWin') && M.E('S.days[today()].xp') === lateTotal + M.E('XP.duelWin') && M.E('S.days[today()].bonus') === lateBonus + M.E('XP.duelWin') && M.E('todayXP()') === lateDay, 'a late duel pays once, not on every refresh: ' + (M.P.S.langs.de.xp - lateXP) + ' XP');
+    const lateSrv = JSON.parse(store.get('data/users/u_matt/social').blob).duels.dLate;
+    ok(!M.P.S.social.duels.dLate && !(lateSrv && lateSrv.state === 'on'), 'the finished duel leaves the account too: ' + JSON.stringify(lateSrv));
+    ok(M.E('mergeSocial({ past: { dX: { me: 1 } }, duels: {} }, { duels: { dX: { id: "dX", a: "u_matt", b: "u_ana", metric: "xp", state: "on", end: addDays(today(), -1) } } }).duels.dX.state') === 'done', 'a merge never brings a settled duel back as on');
+    // a duel win counts toward your totals and the week (league, duels), not the daily goal
+    const dw = M.E('XP.duelWin');
+    const bonusDay = JSON.parse(M.E(`(() => { const k = today(), keep = S.days[k], xp = S.langs.de.xp; S.days[k] = { xp: 0, met: false }; addXP(XP.duelWin, 'de', true); const d = S.days[k];
+      const r = { xp: d.xp, bonus: d.bonus, met: d.met, goal: todayXP(), quest: questProgress('xp30'), card: cardDays(S.days)[k], cal: streakCalendar(streakInfo()).querySelector('.cal-d.today').className, lang: S.langs.de.xp - xp };
+      S.days[k] = keep; S.langs.de.xp = xp; return JSON.stringify(r); })()`));
+    ok(bonusDay.xp === dw && bonusDay.bonus === dw && !bonusDay.met && bonusDay.goal === 0 && bonusDay.quest === 0 && bonusDay.lang === dw && bonusDay.card && bonusDay.card[0] === dw && !bonusDay.card[2] && !/\b(met|some)\b/.test(bonusDay.cal), 'a duel win alone doesn’t meet the daily goal, and still counts toward totals and the week: ' + JSON.stringify(bonusDay));
+    const mergedDay = JSON.parse(M.E('JSON.stringify(mergeDays({ "2026-10-01": { xp: 30, met: true, bonus: 20 } }, { "2026-10-01": { xp: 25, met: false, extra: 1 } })["2026-10-01"])'));
+    ok(mergedDay.xp === 30 && mergedDay.met && mergedDay.bonus === 20 && mergedDay.extra === 1, 'merging days keeps the bonus and fields it doesn’t know: ' + JSON.stringify(mergedDay));
+    // a third friend, then removing one: the old card goes, the others get the new code
+    const B = await makeDom({ claude: fakeClaude(store, { uid: 'u_bo', name: 'Bo' }), seed: seed() });
+    await started(B);
+    await B.E('socialSaveCard("Bo", "pip")');
+    const rb = await B.E('socialAccept(' + JSON.stringify(mattCode) + ')');
+    ok(rb && rb.ok, 'Bo adds Matt');
+    for (let i = 0; i < 60 && !M.E('friendIds().includes("u_bo")'); i++) await sleep(25);
+    ok(M.E('friendIds().length') === 2, 'Matt has two friends');
+    await M.E('socialRemove("u_bo")');
+    const newCard = M.E('cardPath(Remote.uid, S.social.secret)');
+    ok(!store.has(mattCard) && store.has(newCard) && newCard !== mattCard, 'removing a friend moves your card to a new secret');
+    for (let i = 0; i < 60 && A.E('S.social.friends.u_matt.code') !== M.E('myCode()'); i++) await sleep(25);
+    ok(A.E('S.social.friends.u_matt.code') === M.E('myCode()'), 'Ana got Matt’s new code in her inbox');
+    await A.E('socialRefresh(true)');
+    ok(A.E('friendCard("u_matt")') && A.E('friendCard("u_matt").name') === 'Matt', 'Ana still sees Matt');
+    await B.E('socialRefresh(true)'); B.E('UI.tab="friends"; render()');
+    ok(!B.E('friendCard("u_matt")') && B.w.document.querySelector('.fr-league li.gone') && B.w.document.querySelector('.fr-league li.gone').textContent.includes('Not sharing right now'), 'Bo no longer sees Matt');
+    const r0 = await B.E('socialAccept(' + JSON.stringify(mattCode) + ')');
+    ok(r0.error && r0.error.includes('isn’t active anymore'), 'the old invite stops working');
+    // codes from the other home, and your own
+    const rw = await A.E('socialAccept("Pw1.abcdefghijklmnopqrstuvwx.0000-1111")');
+    ok(rw.error && rw.error.includes('web version'), 'an invite from the web version is explained: ' + rw.error);
+    const ro = await A.E('socialAccept(myCode())');
+    ok(ro.error && ro.error.includes('your own invite'), 'your own invite is caught');
+    // friends sync privately with the rest of your progress, and a second device carries on
+    await M.E('syncNow(true)');
+    const ms = JSON.parse(store.get('data/users/u_matt/social').blob);
+    ok(ms.friends.u_ana && ms.friends.u_bo.gone && ms.secret === M.E('S.social.secret') && ms.on, 'friends saved to your account');
+    const M2 = await makeDom({ claude: fakeClaude(store, { uid: 'u_matt', name: 'Matt Colfax' }), seed: seed() });
+    await started(M2);
+    ok(M2.E('friendIds().join()') === 'u_ana' && M2.E('S.social.secret') === M.E('S.social.secret'), 'a second device has the same friends and card');
+    await M2.E('socialRefresh(true)');
+    ok(M2.E('friendCard("u_ana").name') === 'Ana', 'and reads their cards');
+    // backups don't carry friends across homes
+    const merged = M.E('mergeWhole(S, mergeState(defaultState(), { social: { on: true, home: "w", secret: "abcdefghijklmnopqrstuvwx", since: 9e12, friends: { x: { code: "Pw1.abcdefghijklmnopqrstuvwx.x", at: 1 } } } }))');
+    ok(merged.social.home === 'c' && !merged.social.friends.x, 'a backup from the web version leaves your friends alone');
+    // leaving
+    await A.E('socialLeave()');
+    ok(!A.E('S.social.on') && !A.E('friendIds().length') && ![...store.keys()].some(k => k.startsWith('cards/u_ana/')), 'leaving Friends deletes your card');
+    A.E('render()');
+    ok(ad.querySelector('.fr-hero'), 'and brings back the intro');
+    // view-only visitors can't make a card
+    const V = await makeDom({ claude: fakeClaude(new Map(), { readOnly: true, uid: 'u_view' }), seed: seed() });
+    for (let i = 0; i < 40 && V.E('Remote.status') !== 'device'; i++) await sleep(25);
+    V.E('UI.tab="friends"; render()');
+    ok(V.E('socialState()') === 'readonly' && V.w.document.querySelector('.fr-hero .notice').textContent.includes('can only be viewed'), 'view-only copy explains why Friends is off');
+    const N = await makeDom({ seed: seed() });
+    N.E('UI.tab="friends"; render()');
+    ok(N.w.document.querySelector('.fr-hero .notice') && N.w.document.querySelector('.fr-hero .notice').textContent.includes('Claude account'), 'without Claude, Friends says what it needs');
+    for (const X of [M, A, B, M2, V, N]){ ok(!X.errors.length, 'no page errors (friends) ' + JSON.stringify(X.errors.slice(0, 3))); X.dom.window.close(); }
+  }
+  /* ---------- 12b. friends on the web: an invite link waits through sign-in ---------- */
+  {
+    const store = new Map(), sb = fakeSupabase(store);
+    const mk = (id, email, name) => { sb.users.set(id, { id, email, password: 'x', meta: { name } }); const t = sb.issue(id); return JSON.stringify({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at, user: { id, email, name } }); };
+    const ana = '00000001-0000-4000-8000-0000000000aa', bo = '00000002-0000-4000-8000-0000000000bb';
+    const st = { 'parlance.v2': JSON.stringify({ settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0', filmSeen: true } }) };
+    const WA = await makeDom({ web: sb, storage: { ...st, 'parlance.web.session': mk(ana, 'ana@example.com', 'Ana') } });
+    for (let i = 0; i < 80 && !WA.E('Social.started'); i++) await sleep(25);
+    ok(WA.E('Social.started') && WA.E('socialHome()') === 'w', 'friends run on the web version');
+    await WA.E('socialSaveCard("Ana", "sofia")');
+    const code = WA.E('myCode()'), text = WA.E('inviteText()');
+    ok(/^Pw1\./.test(code) && text.includes('parlance-iota.vercel.app/?friend=' + encodeURIComponent(code)), 'web invites are links: ' + text);
+    let denied = null; try { await WA.E('Remote.db.doc("cards/' + bo + '/abcdefghijklmnopqrstuvwx/card").set({ name: "fake" })'); } catch (e) { denied = e; }
+    ok(denied && denied.code === 'invalid_argument', 'nobody writes someone else’s card');
+    // Bo opens the link signed out: the invite waits; after signing in, Parlance offers to add Ana
+    const WB0 = await makeDom({ web: sb, storage: st, hash: '?friend=' + encodeURIComponent(code) });
+    await sleep(100);
+    ok(WB0.w.location.search === '' && JSON.parse(WB0.w.localStorage.getItem('parlance.invite')).code === code, 'the invite waits in the browser and the link is tidied');
+    WB0.E('UI.tab="friends"; render()');
+    ok(WB0.w.document.querySelector('.fr-hero').textContent.includes('Sign in to accept'), 'signed out, the invite asks you to sign in');
+    const keep = storageOf(WB0.w); WB0.dom.window.close();
+    const WB = await makeDom({ web: sb, storage: { ...keep, 'parlance.web.session': mk(bo, 'bo@example.com', 'Bo') } });
+    let offer = null;
+    for (let i = 0; i < 120 && !offer; i++){ await sleep(25); offer = [...WB.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Ana invited you'); }
+    ok(!!offer, 'after signing in, Parlance offers to add Ana');
+    if (offer){ [...offer.querySelectorAll('button')].find(b => b.textContent === 'Add Ana').click(); await sleep(300); }
+    const setup = [...WB.w.document.querySelectorAll('.sheet-back:not(.out) .sheet')].pop();
+    ok(setup && setup.querySelector('#fr-name').value === 'Bo', 'Bo makes a card first');
+    if (setup){ [...setup.querySelectorAll('button')].find(b => b.textContent === 'Continue').click(); await sleep(700); }
+    ok(WB.E('friendIds().join()') === ana && !WB.w.localStorage.getItem('parlance.invite'), 'Bo and Ana are friends; the invite is used up');
+    ok(WB.E('UI.tab') === 'friends', 'Bo lands on Friends');
+    await WA.E('Remote.db.collection(inboxPath(Remote.uid, S.social.secret)).get().then(s => readInbox(s.docs, Social.inboxKey))');
+    ok(WA.E('friendIds().join()') === bo && ![...store.keys()].some(k => k.startsWith('inbox/')), 'Ana adds Bo back and clears her inbox');
+    WA.E('Social.blocked = true; UI.tab = "friends"; render()');
+    ok(WA.E('socialState()') === 'notready' && WA.w.document.querySelector('.fr-hero .notice').textContent.includes('isn’t ready on the web version'), 'if the web database can’t take cards yet, Friends says so');
+    WA.E('Social.blocked = false');
+    for (const X of [WA, WB]){ ok(!X.errors.length, 'no page errors (web friends) ' + JSON.stringify(X.errors.slice(0, 3))); X.dom.window.close(); }
+  }
+  /* ---------- 13. follow-ups (4.45.0): the small things the reviews left ---------- */
+  {
+    const R = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
+    const rd = R.w.document, E = R.E;
+    const cssOf = f => fs.readFileSync(path.join(ROOT, 'styles', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (css, sel) => { const m = css.match(new RegExp('(?:^|})\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}')); return m ? m[1].replace(/\s+/g, '') : ''; };
+    const base = cssOf('base.css'), comp = cssOf('components.css'), meSrc = fs.readFileSync(path.join(ROOT, 'js', 'ui', 'me.js'), 'utf8');
+    // R-52: Me's links and small buttons
+    ok(/class: 'linkish small', href: 'privacy\.html'/.test(meSrc) && /class: 'linkish small', href: 'terms\.html'/.test(meSrc), 'follow-ups: the Privacy and Terms links on Me use the link colour, not the browser’s blue');
+    ok(rule(base, '.btn-sm').includes('min-height:44px'), 'follow-ups: a small button is still a 44px tap target');
+    // R-60 (chips): a story's chips are 44px tall
+    ok(rule(comp, '.chip-btn').includes('min-height:44px'), 'follow-ups: the story chips (Show text, Translate, Save) are 44px tall');
+    // R-54: the checkpoint takes the run's language; a resumed run of five glows; the finish bubble clears the date
+    E('S.settings.lang = "de"; startCheckpoint(COURSE.es.units[0], true, "es")');
+    ok(E('Run.lang') === 'es' && E('Run.mode') === 'checkpoint', 'follow-ups: a checkpoint started from a finish screen uses the run’s language, not the setting: ' + E('Run.lang'));
+    E('endRun(); S.settings.lang = "es"');
+    E('startLesson(COURSE.es.units[0].lessons[0].id); resumeApply({ r: { combo: 6 }, queue: buildLesson(Run.lesson), pos: 0 })');
+    ok(E('OV.prog.classList.contains("hot")'), 'follow-ups: a lesson resumed on a run of six glows again');
+    E('endRun(); startLesson(COURSE.es.units[0].lessons[0].id); resumeApply({ r: { combo: 2 }, queue: buildLesson(Run.lesson), pos: 0 })');
+    ok(!E('OV.prog.classList.contains("hot")'), 'follow-ups: a lesson resumed on a run of two does not glow');
+    E('endRun()');
+    { const pr = rule(comp, '.complete-pip'), bot = +/bottom:(-?\d+)px/.exec(pr)[1], right = +/right:(-?\d+)px/.exec(pr)[1];
+      ok(bot < -14 && right < -30, 'follow-ups: the finish screen’s bird sits down and out from the stamp, so its bubble clears the date: ' + pr); }
+    // R-56: Learn's tiles differ in every language; tab jumps keep the scroll of the tab they leave; one shaky word reads right
+    { const st = rule(comp, '.stat.streak'), xp = rule(comp, '.stat.xp'), due = rule(comp, '.stat.due');
+      ok(st === 'background:var(--surface);box-shadow:var(--edge);color:var(--ink)' && xp.includes('background:var(--warn-bg)') && due.includes('background:var(--line-soft)'), 'follow-ups: Learn’s three tiles are a plain card, a warm tile and a language tint: ' + st); }
+    for (const l of ['de', 'es', 'it']){
+      E('S.settings.lang = "' + l + '"; UI.tab = "learn"; render()');
+      const tiles = [...rd.querySelectorAll('#app .stats .stat')];
+      ok(tiles.length === 3 && tiles[0].classList.contains('streak') && !!tiles[0].querySelector('.flame'), 'follow-ups: Learn shows its three tiles in ' + l);
+    }
+    E('S.settings.lang = "es"; UI.tab = "learn"; UI.scroll = {}; render()');
+    Object.defineProperty(R.w, 'scrollY', { configurable: true, get(){ return 321; } });
+    E('goTab("review")'); ok(E('UI.scroll.learn') === 321 && E('UI.scroll.review') === 0 && E('UI.tab') === 'review', 'follow-ups: goTab saves the scroll of the tab it leaves');
+    E('UI.tab = "learn"; UI.scroll = {}; render()'); rd.querySelector('#app .stat.due').click();
+    ok(E('UI.scroll.learn') === 321 && E('UI.tab') === 'review', 'follow-ups: the reviews tile saves Learn’s scroll too');
+    ok(/onclick: \(\) => \{ if \(UI\.scroll\) UI\.scroll\[UI\.tab\] = window\.scrollY \|\| 0; UI\.tab = 'talk'/.test(meSrc), 'follow-ups: Me’s Go to Talk saves Me’s scroll');
+    delete R.w.scrollY; E('UI.tab = "learn"; render()');
+    ok(E('(() => { const o = learnedEntries; learnedEntries = () => [{ item: {}, card: {} }]; const one = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = () => [{ item: {}, card: {} }, { item: {}, card: {} }, { item: {}, card: {} }]; const three = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = () => new Array(30).fill({ item: {}, card: {} }); const many = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = o; return [one, three, many].join("|"); })()') === 'Your shakiest one|Your 3 shakiest|Your 12 shakiest', 'follow-ups: “Your 1 shakiest” reads “Your shakiest one”');
+    // R-57: five new stickers at most; a speed round with nothing right is kindly told so
+    E('picFor = () => "cat"; UI.tab = "learn"; render(); startLesson("es-3-1"); finishRun()');
+    { const fin = rd.querySelector('.overlay:not(.out) .complete'), strip = fin && [...fin.querySelectorAll('.learned')].find(x => /New stickers?/.test(x.textContent));
+      ok(!!strip && strip.querySelectorAll('.sticker').length >= 1 && strip.querySelectorAll('.sticker').length <= 5, 'follow-ups: the finish screen shows at most five new stickers: ' + (strip && strip.querySelectorAll('.sticker').length)); }
+    E('endRun()');
+    { const src = fs.readFileSync(path.join(ROOT, 'js', 'ui', 'speed.js'), 'utf8');
+      ok(src.includes("!Speed.score ? 'Have another go. Your words will come faster.' : 'Your best is '"), 'follow-ups: a speed round with no right answers says “Have another go. Your words will come faster.”'); }
+    // R-63: a folded unit's row is not a heading in a button; the keyboard works on it; the recap's line says what it counts
+    E('UI.tab = "learn"; UI.units = new Set(); S.langs.es.cp = {}; for (const l of COURSE.es.units[0].lessons) S.langs.es.done[l.id] = { at: "2026-01-01", acc: 1 }; render()');
+    { const tg = rd.querySelector('#app .unit.compact .unit-toggle');
+      ok(!!tg && !tg.closest('button') && !tg.querySelector('button') && tg.getAttribute('role') === 'button' && tg.getAttribute('tabindex') === '0' && tg.getAttribute('aria-expanded') === 'false', 'follow-ups: a folded unit row is a role=button row with no heading inside a button');
+      if (tg){ tg.dispatchEvent(new R.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        const open = rd.querySelector('#app .unit-toggle[aria-expanded="true"]'); ok(!!open, 'follow-ups: Enter opens a folded unit');
+        if (open){ open.dispatchEvent(new R.w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); ok(!rd.querySelector('#app .unit-toggle[aria-expanded="true"]') && !!rd.querySelector('#app .unit.compact'), 'follow-ups: Space folds it again'); } } }
+    ok(fs.readFileSync(path.join(ROOT, 'js', 'ui', 'recap.js'), 'utf8').includes("' due now or this week'") && !fs.readFileSync(path.join(ROOT, 'js', 'ui', 'recap.js'), 'utf8').includes('coming up this week'), 'follow-ups: the recap says reviews are “due now or this week”');
+    ok(R.errors.length === 0, 'follow-ups: no page errors ' + R.errors.slice(0, 2).join(' | '));
+    R.w.close();
+  }
+  /* ---------- 14. tidy-ups (4.46.0): wording, a cached article check, a clearer test-out, missed articles first ---------- */
+  {
+    const R = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
+    const rd = R.w.document, E = R.E;
+    // WP1: wording
+    ok(E('GENDER_DRILL.it.why["l’"]') === 'Before a vowel, lo and la become l’.' && !E('JSON.stringify(GENDER_DRILL.it.why)').includes('il and la become'), 'tidy: the Italian l’ note says lo and la become l’');
+    ok(!E('getLesson("de-1-3").tip.body').includes('?,') && E('getLesson("de-1-3").tip.body').includes('**Woher kommst du?**'), 'tidy: de-1-3 has no "?," in its tip');
+    { const body = E('getLesson("it-1-2").tip.body'), para = body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)[2] || '';
+      ok(para.includes('**Il mio nome è Matt**') && /means “my name”/.test(para) && para.includes('**è** means “is”'), 'tidy: it-1-2 explains Il mio nome è Matt'); }
+    // WP2: the article check is cached per language and content version
+    ok(E('genderClashes("de") === genderClashes("de")') === true && E('(() => { const a = genderClashes("de"); Packs.version++; const b = genderClashes("de"), same = b === genderClashes("de"); Packs.version--; return a !== b && same; })()') === true, 'tidy: genderClashes is cached per language and content version');
+    // the test-out sheet
+    const sheetText = () => [...rd.querySelectorAll('.sheet')].pop().textContent;
+    E('S.langs.de.done = {}; S.langs.de.outs = {}; UI.tab = "learn"; render()');
+    E('confirmTestOut(COURSE.de.units[1])');
+    ok(sheetText().includes('Units before it that you haven’t finished stay open, and your route moves past them too.'), 'tidy: testing out further ahead says the units before stay open');
+    rd.querySelectorAll('.sheet-back').forEach(x => x.remove());
+    E('for (const l of COURSE.de.units[0].lessons) S.langs.de.done[l.id] = { at: "2026-01-01", acc: 1 }');
+    E('confirmTestOut(COURSE.de.units[1])');
+    const nextText = sheetText();
+    ok(nextText.includes('questions from') && !nextText.includes('Units before it'), 'tidy: testing out the next unit adds no extra line');
+    rd.querySelectorAll('.sheet-back').forEach(x => x.remove());
+    // missed articles come back first (this device only)
+    E('for (const u of COURSE.de.units.slice(0, 6)) for (const l of u.lessons){ S.langs.de.done[l.id] = { at: "2026-01-01", acc: 1 }; l.vocab.forEach((v, i) => { S.langs.de.cards[itemKey(l, "v", i)] = { n: 1, due: "2026-01-02", ts: 1 }; }); }');
+    R.w.localStorage.removeItem('parlance.genmiss');
+    const gen = JSON.parse(E('JSON.stringify(genderEntries("de").map(e => e.item.t))')), v2Before = R.w.localStorage.getItem('parlance.v2');
+    ok(gen.length >= 8, 'tidy: article practice has nouns to ask: ' + gen.length);
+    const pick = gen[gen.length - 1], other = gen[gen.length - 2];
+    const answer = (noun, right) => E('(() => { const e = genderEntries("de").find(x => x.item.t === ' + JSON.stringify(noun) + '), ex = genderEx(e); Run.first = new Map(); Run.tries = new Map(); Run.queue = []; Run.active = true; Run.mode = "genders"; Run.lang = "de"; Run.combo = 0; Run.xp = 0; showFeedback(ex, { ok: ' + right + ', level: "' + (right ? 'exact' : 'wrong') + '" }); return true; })()');
+    E('startGenders()'); E('closeOverlay(true)');
+    answer(pick, false);
+    ok(JSON.parse(R.w.localStorage.getItem('parlance.genmiss')).de[0] === pick && E('genderEntries("de")[0].item.t') === JSON.stringify(pick).slice(1, -1) && JSON.parse(E('JSON.stringify(genderPick("de").slice(0, 1).map(e => e.item.t))'))[0] === pick, 'tidy: a missed article comes back first');
+    answer(pick, true);
+    ok(!((JSON.parse(R.w.localStorage.getItem('parlance.genmiss')) || {}).de || []).includes(pick) && E('genderEntries("de")[0].item.t') === gen[0], 'tidy: a right answer takes it off the list');
+    for (const t of gen.slice(0, 25)) E('genMissNote("de", ' + JSON.stringify(t) + ', true)');
+    for (let i = 0; i < 25; i++) E('genMissNote("de", "Noun' + i + '", true)');
+    { const m = JSON.parse(R.w.localStorage.getItem('parlance.genmiss')); ok(m.de.length === 20 && m.de[0] === 'Noun24', 'tidy: the list stays under 20 per language'); }
+    ok(R.w.localStorage.getItem('parlance.v2') !== null && !R.w.localStorage.getItem('parlance.v2').includes('genmiss'), 'tidy: missed articles are not saved in parlance.v2');
+    E('Object.defineProperty(window, "localStorage", { configurable: true, get(){ throw new Error("no storage") } })');
+    { let threw = false, same = false; try { E('genMissNote("de", ' + JSON.stringify(other) + ', true)'); same = JSON.stringify(E('genderEntries("de").map(e => e.item.t)')) === JSON.stringify(gen) && E('genderPick("de").length') === E('Math.min(GENDER_DRILL.perSession, genderEntries("de").length)'); } catch (e){ threw = true; }
+      ok(!threw && same, 'tidy: with no storage the session is unchanged'); }
+    // R-64: a failed Italian checkpoint gets a kind word, not a cheer
+    E('S.settings.lang = "it"; confetti = () => {}; startCheckpoint(COURSE.it.units[0], true); Run.first.set("a", "wrong"); Run.first.set("b", "wrong"); finishRun()');
+    { const c = rd.querySelector('.overlay:not(.out) .complete'), say = c && c.querySelector('.complete-pip .pip-say') && c.querySelector('.complete-pip .pip-say').textContent;
+      ok(!!c && E('PIP_SAYS.it.oops').includes(say) && !E('PIP_SAYS.it.cheer').includes(say), 'tidy: a failed checkpoint in Italian gets a kind word: ' + say); }
+    ok(R.errors.length === 0, 'tidy: no page errors ' + R.errors.slice(0, 2).join(' | '));
+    R.w.close();
+  }
+  /* ---------- 15. languages load on demand: the learner's first, the others after the first screen (4.53.0) ---------- */
+  {
+    const seedOf = (lang, extra = {}) => ({ 'parlance.v2': { settings: { onboarded: true, lang, seenVersion: '9.0.0', filmSeen: true }, ...extra } });
+    const doneOf = id => ({ done: { [id]: { at: '2026-10-01', acc: 1, times: 1 } }, cards: {}, xp: 30 });
+    const appText = X => X.w.document.querySelector('#app').textContent;
+    const waitFor = async (X, expr) => { for (let i = 0; i < 300 && !X.E(expr); i++) await sleep(20); return !!X.E(expr); };
+    const full = A.P;   // the page the tests started with has every language
+    // 1. the files
+    {
+      const files = fs.readdirSync(path.join(ROOT, 'content')).filter(f => /^(de|es|it)-.*\.js$/.test(f) || /^stories-(de|es|it)\.js$/.test(f)).map(f => 'content/' + f);
+      const all = JSON.parse(A.E('JSON.stringify(Object.values(LANG_FILES).flat())'));
+      const per = LANG_IDS.map(l => A.E('LANG_FILES.' + l + '.length'));
+      const prob = [];
+      if (new Set(all).size !== all.length) prob.push('a file is listed twice');
+      for (const f of files){ if (!all.includes(f)) prob.push(f + ' is not in LANG_FILES'); if (page.includes('<script src="' + f + '"')) prob.push(f + ' has a script tag'); if (!page.includes('<link rel="preload" as="script" href="' + f + '">')) prob.push(f + ' has no preload link'); }
+      for (const f of all) if (!files.includes(f)) prob.push(f + ' is listed but missing');
+      if (new Set(per).size !== 1) prob.push('the languages list different numbers of files: ' + per.join());
+      // within each language the preload links come in the order the loader runs the files
+      const pre = [...page.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(m => m[1]);
+      for (const l of LANG_IDS){ const mine = pre.filter(f => f.startsWith('content/' + l + '-') || f === 'content/stories-' + l + '.js'); if (mine.join() !== A.E('LANG_FILES.' + l).join()) prob.push('the ' + l + ' preload links are not in LANG_FILES order'); }
+      ok(!prob.length && files.length === all.length && files.length >= 48, 'languages: index.html runs no lesson or story file, and LANG_FILES lists each exactly once ' + prob.slice(0, 3).join('; '));
+    }
+    // 2. the first screen needs only the learner's language
+    {
+      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { it: doneOf('it-1-1') } }) });
+      const deUnits = full.COURSE.de.units.length, itTitle = R.E('COURSE.it.units[0].title');
+      const early = R.E('[...Langs.ready].join()') === 'it' && R.E('COURSE.de.units.length') === 0 && R.E('COURSE.es.units.length') === 0 && R.E('typeof window.__parlance') === 'undefined' && R.E('S.settings.lang') === 'it';
+      const shown = appText(R).includes(itTitle) && !!R.w.document.querySelector('#app .view');
+      await R.E('langsAll()');
+      const late = R.E('[...Langs.ready].sort().join()') === 'de,es,it' && R.E('COURSE.de.units.length') === deUnits && deUnits > 0 && R.E('STORIES.length') === full.STORIES.length && R.E('langsAllReady()');
+      ok(early && shown && late && !R.errors.length, 'languages: the first screen needs only the learner’s language (early ' + early + ', shown ' + shown + ', late ' + late + ') ' + R.errors.slice(0, 2).join(' | '));
+      R.w.close();
+    }
+    // 3. switching to a language that isn't loaded
+    {
+      const R = await makeDom({ hold: true, seed: seedOf('it') });
+      R.E('setLang("de")');
+      const toasted = R.w.document.querySelector('#toast').textContent === 'Getting German ready…' && R.E('S.settings.lang') === 'it';
+      const switched = await waitFor(R, 'S.settings.lang === "de"');
+      await sleep(30);
+      const deTitle = R.E('COURSE.de.units[0].title');
+      ok(toasted && switched && R.E('langReady("de")') && appText(R).includes(deTitle) && R.E('document.documentElement.getAttribute("data-lang")') === 'de' && !R.errors.length, 'languages: switching to a language that isn’t loaded loads it first (toast ' + toasted + ', switched ' + switched + ') ' + R.errors.slice(0, 2).join(' | '));
+      R.w.close();
+    }
+    // 4. badges wait for the course
+    {
+      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: doneOf('de-1-1'), es: doneOf('es-1-1') } }) });
+      const kinds = ['stories8', 'levelA1', 'stickers50', 'shiny25'];
+      const before = R.E('JSON.stringify(checkBadges())');
+      const bad = kinds.filter(b => R.E('!!S.badges.' + b));
+      await R.E('langsAll()');
+      const after = R.E('JSON.stringify(checkBadges())');
+      const bad2 = kinds.filter(b => R.E('!!S.badges.' + b));
+      ok(R.E('Langs.ready.size') === 3 && !bad.length && !JSON.parse(before).includes('stories8') && !bad2.length && !JSON.parse(after).includes('stories8') && R.E('!!S.badges.first'), 'languages: badges wait for the course (' + before + ' / ' + bad.join() + ' / ' + after + ' / ' + bad2.join() + ')');
+      R.w.close();
+    }
+    // 5. the Friends card waits for every language
+    {
+      const store = new Map(), secret = 'abcdefghijklmnopqrstuvwx';
+      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: doneOf('de-1-1'), it: doneOf('it-1-1') }, social: { on: true, secret, name: 'Matt', bird: 'pip' } }) });
+      R.w.__db = fakeDB(store);
+      R.E('Remote.db = window.__db; Remote.uid = "u_ana"');
+      const held = R.E('Langs.ready.size') === 1;
+      const first = await R.E('socialPublish(true)');
+      const none = ![...store.keys()].some(k => k.startsWith('cards/'));
+      const waited = await waitFor(R, 'langsAllReady()');
+      const second = await R.E('socialPublish(true)');
+      const key = [...store.keys()].find(k => k.startsWith('cards/u_ana/'));
+      const card = key ? store.get(key) : null;
+      const levels = card ? JSON.stringify(card.langs) : '';
+      const match = !!card && LANG_IDS.every(l => (R.E('!!(S.langs.' + l + '.xp || Object.keys(S.langs.' + l + '.done).length)') ? !!card.langs[l] && card.langs[l].level === R.E('currentLevel("' + l + '")') : !card.langs[l]));
+      ok(held && first === false && none && waited && second === true && match && !!card.langs.de && !!card.langs.it && !R.errors.length, 'languages: the Friends card waits for every language (held ' + held + ', first ' + first + ', none ' + none + ', second ' + second + ', ' + levels + ') ' + R.errors.slice(0, 2).join(' | '));
+      R.w.close();
+    }
+    // 6. cards of a language that isn't loaded are kept
+    {
+      const stable = A.E('itemKey(getLesson("de-1-1"), "v", 1)'), migrated = A.E('itemKey(getLesson("de-1-1"), "v", 0)');
+      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: { done: {}, xp: 0, cards: { [stable]: { n: 2, ef: 2.5, iv: 3, due: '2026-10-11', ts: 500 }, 'de-1-1|v|0': { n: 1, ef: 2.5, iv: 1, due: '2026-10-02', ts: 400 } } } } }) });
+      const early = Object.keys(R.E('S.langs.de.cards')).sort().join('|'), want = [stable, 'de-1-1|v|0'].sort().join('|');
+      await R.E('langsAll()');
+      const late = Object.keys(R.E('S.langs.de.cards')).sort();
+      ok(early === want && late.length === 2 && late.includes(stable) && late.includes(migrated) && !late.includes('de-1-1|v|0') && R.E('S.langs.de.cards[' + JSON.stringify(migrated) + '].ts') === 400 && !R.errors.length, 'languages: cards of a language that isn’t loaded are kept (' + early + ' -> ' + late.join('|') + ') ' + R.errors.slice(0, 2).join(' | '));
+      R.w.close();
+    }
+    // 7. a language that fails to load says so
+    {
+      const R = await makeDom({ hold: true, seed: seedOf('it') });
+      R.E("langLoad = () => Promise.reject(new Error('test'))");
+      R.E('setLang("es")');
+      let label = '';
+      for (let i = 0; i < 100 && !label; i++){ await sleep(20); const b = R.w.document.querySelector('.sheet-back'); if (b) label = b.getAttribute('aria-label'); }
+      const btns = [...R.w.document.querySelectorAll('.sheet-back button')].map(b => b.textContent.trim());
+      ok(label === 'Couldn’t load Spanish' && R.E('S.settings.lang') === 'it' && btns.includes('Try again') && btns.includes('Not now'), 'languages: a language that fails to load says so (' + label + ', ' + btns.join() + ')');
+      R.w.close();
+    }
+    // 8. a save while the learner's language loads (the phone hides the page, or Try again reloads) keeps their progress
+    {
+      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { it: doneOf('it-1-1') } }), early: w => w.document.addEventListener('DOMContentLoaded', () => w.dispatchEvent(new w.Event('pagehide'))) });
+      const s = JSON.parse(R.w.localStorage.getItem('parlance.v2'));
+      ok(!!s.langs.it.done['it-1-1'] && s.langs.it.xp === 30 && s.settings.lang === 'it' && s.settings.onboarded === true, 'languages: a save while the learner’s language loads keeps their progress');
+      R.w.close();
+    }
+  }
+}
+
 async function main(){
+  if (ROLE) return part();
+  const laterPart = SERIAL ? null : spawnPart('later');
   /* ---------- 0. the style guide's own script parses (it isn't loaded by the app) ---------- */
   for (const [, code] of fs.readFileSync(path.join(ROOT, 'styleguide.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)){
     let err = null; try { new (require('vm').Script)(code); } catch (e) { err = e.message; }
@@ -2033,189 +3649,21 @@ async function main(){
     Q.dom.window.close();
   }
   /* ---------- 4. drive the UI through every lesson ---------- */
-  const w = A.w, E = A.E;
-  const Run = () => E('Run');
-  const footBtn = label => [...w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === label);
-  function answerCurrent(){
-    const ex = Run().cur;
-    if (ex.type === 'teach'){ footBtn('Continue').click(); return 'next'; }
-    if (ex.type === 'match'){
-      const opts = [...w.document.querySelectorAll('.overlay:not(.out) .match .opt')];
-      const left = opts.filter((_, i) => i % 2 === 0), right = opts.filter((_, i) => i % 2 === 1);
-      for (const it of ex.items){ const L = left.find(b => b.textContent === it.t); const R = right.find(b => b.textContent === it.e[0]); ok(L && R, 'match buttons ' + it.t); L.click(); R.click(); }
-      return 'wait';
+  const { w, E, Run, footBtn, finishCurrent } = driver(A);
+  if (SERIAL) for (const lang of LANG_IDS) await playLanguage(A, lang);
+  else {
+    E('saveLocal()');
+    const seed = path.join(os.tmpdir(), 'parlance-test-' + process.pid + '.json');
+    fs.writeFileSync(seed, JSON.stringify(storageOf(A)));
+    const parts = LANG_IDS.slice(1).map(lang => spawnPart('lang:' + lang, { PARLANCE_TEST_SEED: seed }));
+    await playLanguage(A, LANG_IDS[0]);
+    for (const r of await Promise.all(parts)){
+      A.errors.push(...(r.errors || []));
+      if (!r.state) continue;
+      w.__part = w.JSON.parse(fs.readFileSync(r.state, 'utf8')); fs.unlinkSync(r.state);
+      E('S = mergeWhole(S, window.__part); delete window.__part; reindex(); checkBadges({})');
     }
-    let ans;
-    switch (ex.type){
-      case 'type-t2e': case 'type-e2t': case 'pic-type': case 'speak': ans = ex.accepted[0]; break;
-      case 'bank-e2t': case 'listen': ans = P.tileTokens(ex.item.t).join(' '); break;
-      case 'bank-t2e': ans = P.tileTokens(ex.item.e[0]).join(' '); break;
-      default: ans = ex.correct;
-    }
-    const R = Run(); R.value = ans; R.canCheck = true;
-    E('doCheck()');
-    const foot = w.document.querySelector('.overlay:not(.out) .ov-foot');
-    ok(foot.classList.contains('ok'), 'UI accepted ' + ex.type + ' ' + ans + ' foot=' + foot.className + ' txt=' + foot.textContent.slice(0, 90));
-    footBtn('Continue').click();
-    return 'next';
-  }
-  /* the player's pauses (a matched set settling, a line read aloud) are for people: while a test plays a session,
-     the page's timers fire at once, and its clock goes back to normal after */
-  async function finishCurrent(){
-    const st = w.setTimeout; w.setTimeout = (f, ms, ...a) => st(f, 0, ...a);
-    try { await playCurrent(); } finally { w.setTimeout = st; }
-  }
-  async function playCurrent(){
-    let guard = 0;
-    while (Run().active && !Run().finished && guard++ < 220){
-      if (answerCurrent() === 'wait'){ let c; for (let i = 0; i < 100 && !(c = footBtn('Continue')); i++) await sleep(10); ok(!!c, 'match feedback'); if (c) c.click(); }
-    }
-  }
-  for (const lang of LANG_IDS){
-    E('S.settings.lang=' + JSON.stringify(lang) + ';render()');
-    for (const u of P.COURSE[lang].units) for (const l of u.lessons){
-      E('startLesson(' + JSON.stringify(l.id) + ')');
-      const start = footBtn('Start lesson'); ok(!!start, 'intro ' + l.id); start.click();
-      await finishCurrent();
-      ok(Run().finished, 'finished ' + l.id);
-      ok(!!P.S.langs[lang].done[l.id], 'done ' + l.id);
-      ok(w.document.querySelector('.overlay:not(.out) .stamp'), 'stamp');
-      footBtn('Continue').click();
-    }
-    { /* pictures: a words card shows them beside the words that have one, and a pick-the-picture question shows four to tap */
-      const id = lang + '-1-4';
-      E('startLesson(' + JSON.stringify(id) + ')'); footBtn('Start lesson').click();
-      const rows = [...w.document.querySelectorAll('.overlay:not(.out) .teach-words .wl-row')];
-      ok(rows.some(r => r.querySelector('.pic img, .pic svg')), id + ' the first card shows a picture beside a word that has one');
-      ok(rows.length > 0 && rows.every(r => r.querySelector('.wl-pic')), id + ' every row keeps a picture slot so the words line up');
-      const pi = E('Run.queue.findIndex(e => e.type === "pic-pick")'); ok(pi > 0, id + ' asks a pick-the-picture question');
-      E('Run.pos = ' + pi + '; nextEx()');
-      const btns = [...w.document.querySelectorAll('.overlay:not(.out) .opts.pics .opt')];
-      ok(btns.length === 4 && btns.every(b => b.querySelector('.pic') && b.getAttribute('aria-label')), id + ' four pictures to tap, each labelled for screen readers');
-      ok(btns.every(b => !b.textContent.trim()), id + ' the picture options show no words');
-      btns[E('Run.cur.options.indexOf(Run.cur.correct)')].click(); E('doCheck()');
-      ok(w.document.querySelector('.overlay:not(.out) .ov-foot').classList.contains('ok'), id + ' the right picture is accepted');
-      E('endRun()');
-    }
-    ok(Object.keys(P.S.langs[lang].cards).length > 750, lang + ' cards ' + Object.keys(P.S.langs[lang].cards).length);
-    for (const lv of ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']) ok(E('levelComplete(' + JSON.stringify(lang) + ',' + JSON.stringify(lv) + ')'), lang + ' level complete ' + lv);
-    for (const c of Object.values(P.S.langs[lang].cards)) c.due = '2000-01-01';
-    for (let round = 0; round < 3; round++){
-      E('startReview(false)'); await finishCurrent(); ok(Run().finished, 'review finished'); footBtn('Continue').click();
-    }
-    ok(Object.values(P.S.langs[lang].cards).filter(c => c.n >= 1).length >= 60, lang + ' reviewed');
-    { /* review and practice ask a few picture questions, the same kinds lessons ask */
-      const n = E('(() => { const es = learnedEntries(S.settings.lang, "v").slice(0, 60), q = reviewQueue(es); window.__rq = { es, q }; return q.length; })()');
-      const rq = E('window.__rq'), pics = rq.q.filter(x => x.type.startsWith('pic-')), perReview = E('PIC_EX.perReview');
-      const evaluate = E('evaluate'), picQuiz = E('picQuiz'), picEx = E('PIC_EX');
-      ok(n === 60 && rq.q.every((x, k) => x.srs === rq.es[k].key), lang + ' review: at most three picture questions, in order, each on its own card (' + n + ' questions)');
-      ok(pics.length >= 1 && pics.length <= perReview, lang + ' review: at most three picture questions, in order, each on its own card (got ' + pics.length + ')');
-      let good = pics.length > 0;
-      for (const ex of pics){
-        good = good && ex.type === picEx[ex.lesson.level] && !!picQuiz(ex.item, ex.lang);
-        if (ex.type === 'pic-type') good = good && evaluate(ex, ex.accepted[0]).ok === true && evaluate(ex, 'zzzz').ok === false;
-        else good = good && ex.options.every(o => !!ex.pics[o]) && ex.pics[ex.correct] === picQuiz(ex.item, ex.lang) && evaluate(ex, ex.correct).ok === true && evaluate(ex, ex.options.find(o => o !== ex.correct)).ok === false;
-      }
-      ok(good, lang + ' review picture questions are the level\'s kind, with a safe picture, graded like lessons');
-      const noPic = E('(() => { const es = window.__rq.es.filter(e => !picQuiz(e.item, e.lesson.lang)); return reviewQueue(es).some(x => x.type.startsWith("pic-")); })()');
-      const zero = E('(() => { PIC_EX.perReview = 0; const r = reviewQueue(window.__rq.es).some(x => x.type.startsWith("pic-")); PIC_EX.perReview = 3; return r; })()');
-      ok(noPic === false && zero === false && E('PIC_EX.perReview') === 3, lang + ' review: no picture questions for words without one, or when perReview is 0');
-      const cards = P.S.langs[lang].cards, dues = {};
-      for (const [k, c] of Object.entries(cards)){ dues[k] = c.due; c.due = '2999-01-01'; }
-      const six = E('learnedEntries(S.settings.lang, "v").filter(e => (e.lesson.level === "A1" || e.lesson.level === "A2") && picQuiz(e.item, e.lesson.lang)).slice(0, 6).map(e => e.key)');
-      for (const k of six) cards[k].due = '2000-01-01';
-      E('startReview(false)');
-      ok(six.length === 6 && Run().queue.length === 6 && Run().queue.some(x => x.type === 'pic-pick'), lang + ' a review session with pictures runs to the end (queue ' + Run().queue.length + ')');
-      await finishCurrent();
-      ok(Run().finished, lang + ' a review session with pictures finishes');
-      footBtn('Continue').click();
-      for (const [k, d] of Object.entries(dues)) if (cards[k]) cards[k].due = d;
-      if (E('mistakeEntries(S.settings.lang).length')){ E('startMistakes()'); ok(!Run().queue.some(x => x.type.startsWith('pic-')), 'mistake sessions ask no picture questions'); E('endRun()'); }
-      else ok(true, 'mistake sessions ask no picture questions (no mistakes to practise)');
-    }
-    { /* article practice from the Review tab: nouns from finished lessons; no review card or mistake changes */
-      const artBtn = () => w.document.querySelector('#app [data-practice="articles"]');
-      const cards = P.S.langs[lang].cards, saved = { ...cards }, six = E('genderEntries(S.settings.lang).slice(0, 6).map(e => e.key)');
-      for (const k of Object.keys(cards)) delete cards[k];
-      E('UI.tab="review"; render()'); ok(!artBtn(), lang + ' a learner with no nouns yet sees no article practice');
-      for (const k of six.slice(0, 5)) cards[k] = saved[k]; E('render()'); ok(!artBtn(), lang + ' five nouns are not enough for article practice');
-      cards[six[5]] = saved[six[5]]; E('render()'); ok(!!artBtn(), lang + ' six nouns bring article practice');
-      Object.assign(cards, saved); E('render()');
-      const before = JSON.stringify(P.S.langs[lang].cards) + JSON.stringify(P.S.langs[lang].miss), xp0 = P.S.langs[lang].xp || 0;
-      artBtn().click();
-      const q = Run().queue, ov = () => w.document.querySelector('.overlay:not(.out)');
-      ok(Run().mode === 'genders' && q.length === 12 && q.every(x => x.type === 'gender') && new Set(q.map(x => x.item.t)).size === 12, lang + ' article practice asks 12 different nouns');
-      ok(ov().querySelector('.gap-sent .gender-noun').textContent === Run().cur.noun && !ov().querySelector('.gap-sent').textContent.includes(Run().cur.item.t) && ov().querySelectorAll('.gap-opts .tile').length === Run().cur.options.length, lang + ' each noun is shown without its article, with one button per article');
-      ok(!!ov().querySelector('.gap-opts.gender-opts') && fs.readFileSync(path.join(ROOT, 'styles', 'components.css'), 'utf8').includes('.gender-opts .tile{min-width:56px}'), lang + ' article buttons are wide enough to tap');
-      [...ov().querySelectorAll('.gap-opts .tile')].find(b => b.textContent === Run().cur.correct).click(); E('doCheck()');
-      ok(ov().querySelector('.ov-foot').classList.contains('ok') && ov().querySelector('.fb-ans').textContent.includes(Run().cur.item.t), lang + ' the right article is accepted and the whole word is shown');
-      footBtn('Continue').click();
-      const R = Run(); R.value = R.cur.options.find(o => o !== R.cur.correct); R.canCheck = true; E('doCheck()');
-      ok(ov().querySelector('.ov-foot').classList.contains('bad'), lang + ' a wrong article is marked wrong');
-      footBtn('Continue').click();
-      await finishCurrent();
-      ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Articles practiced'), lang + ' article practice finishes');
-      ok(JSON.stringify(P.S.langs[lang].cards) + JSON.stringify(P.S.langs[lang].miss) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' article practice changes no review card or mistake, and earns practice XP');
-      footBtn('Continue').click();
-    }
-    { /* listening practice from the Review tab: learned phrases heard, not read; no review card moves */
-      const lisBtn = () => w.document.querySelector('#app [data-practice="listening"]');
-      const cards = P.S.langs[lang].cards, saved = { ...cards }, six = E('listenPracticePool(S.settings.lang).slice(0, 6).map(e => e.key)');
-      ok(six.length === 6, lang + ' a learner with phrases has enough for listening practice');
-      for (const k of Object.keys(cards)) delete cards[k];
-      for (const k of six.slice(0, 5)) cards[k] = saved[k]; E('UI.tab="review"; render()'); ok(!lisBtn(), lang + ' five phrases are not enough for listening practice');
-      cards[six[5]] = saved[six[5]]; E('render()'); ok(!!lisBtn() && lisBtn().textContent.includes('Hear it, then answer'), lang + ' six phrases bring listening practice');
-      Object.assign(cards, saved); E('render()');
-      const before = JSON.stringify(P.S.langs[lang].cards), xp0 = P.S.langs[lang].xp || 0;
-      lisBtn().click();
-      const q = Run().queue, ov = () => w.document.querySelector('.overlay:not(.out)');
-      ok(Run().mode === 'listening' && q.length === Math.min(10, E('listenPracticePool(S.settings.lang).length')) && q.every(x => x.kind === 's' && (x.type === 'listen' || x.type === 'listen-mc')) && q.some(x => x.type === 'listen') && q.some(x => x.type === 'listen-mc'), lang + ' listening practice mixes hearing a phrase for its meaning and writing what you hear');
-      ok(q.filter(x => x.type === 'listen').every(x => (x.mode === 'type') === (E('LEVELS').indexOf(x.lesson.level) >= E('LEVELS').indexOf('B1'))), lang + ' writing what you hear uses the keyboard from B1, word tiles below');
-      ok(!ov().querySelector('.prompt') && !ov().querySelector('.ex').textContent.includes(Run().cur.item.t), lang + ' the phrase is heard, not shown');
-      await finishCurrent();
-      ok(Run().finished && ov().querySelector('.stamp').textContent.includes('Listening practiced'), lang + ' listening practice finishes');
-      ok(JSON.stringify(P.S.langs[lang].cards) === before && (P.S.langs[lang].xp || 0) > xp0, lang + ' listening practice moves no review card and earns practice XP');
-      footBtn('Continue').click();
-    }
-    for (const tab of ['learn', 'stories', 'review', 'talk', 'friends', 'me']){ E('UI.tab=' + JSON.stringify(tab) + '; render()'); ok(w.document.querySelector('#app').children.length > 0, 'tab ' + tab); }
-    E('UI.tab="me"; render()');
-    ok(![...w.document.querySelectorAll('#app button')].some(b => b.textContent.includes('Go to Talk')), 'the Claude version\'s Me has no Go to Talk pointer');
-    ok([...w.document.querySelectorAll('#app .setrow')].some(r => r.textContent.includes('Tutor grading') && r.textContent.includes('If a typed answer doesn’t match, Claude checks')), 'the Claude version explains tutor grading as before');
-    { /* every level on Learn opens and closes, the last open one too */
-      E('UI.tab="learn"; UI.openLang=null; render()');
-      const openHeads = () => [...w.document.querySelectorAll('.lvl-head[aria-expanded="true"]')];
-      ok(openHeads().length === 1 && w.document.querySelectorAll('.lvl-sec.open .station').length > 0, 'Learn opens one level');
-      openHeads()[0].click(); ok(openHeads().length === 0 && !w.document.querySelector('.lvl-sec.open .station'), 'the open level closes');
-      E('render()'); ok(openHeads().length === 0, 'and stays closed when Learn redraws');
-      w.document.querySelectorAll('.lvl-head')[1].click(); w.document.querySelectorAll('.lvl-head')[2].click(); ok(openHeads().length === 2, 'levels open again');
-      E('setLang(' + JSON.stringify(lang === 'de' ? 'es' : 'de') + '); setLang(' + JSON.stringify(lang) + ')'); ok(openHeads().length === 1, 'switching languages starts fresh');
-    }
-    E('UI.wordFilter="all"; UI.wordLimit=5000; UI.tab="review"; render()'); ok(w.document.querySelectorAll('.wrow').length > 500, 'all words ' + w.document.querySelectorAll('.wrow').length);
-    E('UI.wordLimit=0; UI.wordFilter="v"; render()'); ok(w.document.querySelectorAll('.wrow').length === 150 && [...w.document.querySelectorAll('#word-list button')].some(b => b.textContent.startsWith('Show more')), 'word list paging');
-    /* stories: read every one through the UI */
-    for (const st of P.STORIES.filter(s => s.lang === lang)){
-      E('openStory(' + JSON.stringify(st.id) + ')');
-      footBtn('Start reading').click();
-      let guard = 0;
-      while (!E('Story.finished') && guard++ < 60){
-        const q = [...w.document.querySelectorAll('.overlay:not(.out) .squiz:not(.solved)')].pop();
-        if (q){
-          const item = st.items[E('Story.pos') - 1];
-          const opts = [...q.querySelectorAll('.opt')];
-          const wrong = opts.find(b => b.textContent !== item.o[0]); wrong.click(); footBtn('Check').click();
-          ok(wrong.classList.contains('wrong') && !q.classList.contains('solved'), 'story wrong answer marked ' + st.id);
-          opts.find(b => b.textContent === item.o[0]).click(); footBtn('Check').click();
-          ok(q.classList.contains('solved'), 'story question solved ' + st.id);
-        }
-        const c = footBtn('Continue') || footBtn('Finish'); ok(!!c, 'story footer ' + st.id + ' pos ' + E('Story.pos')); if (!c) break; c.click();
-      }
-      ok(E('Story.finished') && P.S.langs[lang].stories[st.id], 'story finished ' + st.id);
-      ok(w.document.querySelector('.overlay:not(.out) .stamp'), 'story stamp');
-      ok(w.document.querySelectorAll('.overlay:not(.out) .sline').length === 0, 'story complete screen replaced lines');
-      footBtn('Continue').click();
-      ok(!E('Story.open'), 'story closed');
-    }
-    ok(P.STORIES.filter(s => s.lang === lang).every(s => P.S.langs[lang].stories[s.id].score === 0), 'stories score reflects misses');
+    fs.unlinkSync(seed);
   }
   // custom (talk-correction) review item
   E('S.langs.de.custom["c-de-test"]={t:"Ich habe gestern Fußball gespielt.",e:["I played soccer yesterday."],alt:[],level:"B1"}; S.langs.de.cards["c-de-test|s|0"]={ef:2.5,n:0,iv:0,due:"1999-01-01",ts:1}; S.settings.lang="de"');
@@ -2278,1382 +3726,7 @@ async function main(){
   ok(!A.errors.length, 'no page errors');
   A.dom.window.close();
 
-  /* ---------- 5. sync with a fake account store ---------- */
-  {
-    const store = new Map();
-    store.set('data/users/u_test/de', { blob: JSON.stringify({ done: { 'de-1-1': { at: '2026-10-08', acc: 1, times: 1 } }, cards: { 'de-1-1|v|0': { ef: 2.6, n: 2, iv: 3, due: '2026-10-11', ts: 999 } }, xp: 30 }), updatedAt: 1 });
-    store.set('data/users/u_test/core', { blob: JSON.stringify({ settings: { lang: 'de', goal: 30, onboarded: true, ts: Date.now() + 1000 }, days: { '2026-10-08': { xp: 30, met: true } } }), updatedAt: 1 });
-    const v1 = { settings: { lang: 'de', goal: 20, speaking: true }, days: { '2026-10-09': { xp: 22, met: true } }, langs: { de: { done: { 'de-1-2': { at: '2026-10-09', acc: 0.9, times: 1 } }, cards: { 'de-1-2|v|0': { ef: 2.5, n: 0, iv: 0, due: '2026-10-10' } }, xp: 22 }, es: { done: {}, cards: {}, xp: 0 } }, gen: { de: [], es: [] } };
-    const B = await makeDom({ seed: { 'parlance.v1': v1 }, claude: fakeClaude(store) });
-    for (let i = 0; i < 30 && B.E('Remote.status') !== 'synced'; i++) await sleep(50);
-    ok(B.E('Remote.status') === 'synced', 'sync status ' + B.E('Remote.status'));
-    ok(B.P.S.langs.de.done['de-1-1'] && B.P.S.langs.de.done['de-1-2'], 'merged lessons from both devices');
-    ok(B.P.S.settings.goal === 30 && B.P.S.settings.onboarded, 'newer settings won, onboarded');
-    ok(B.P.S.days['2026-10-08'] && B.P.S.days['2026-10-09'], 'days merged');
-    const remoteDe = JSON.parse(store.get('data/users/u_test/de').blob);
-    ok(remoteDe.done['de-1-2'] && remoteDe.done['de-1-1'], 'remote got merged progress');
-    ok(B.P.S.owner === 'u_test', 'owner adopted');
-    // make progress -> pushed
-    B.E('startLesson("de-1-3")'); const st = [...B.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson'); st.click();
-    B.E('Run.pos = Run.queue.length; nextEx()');
-    for (let i = 0; i < 60 && !JSON.parse(store.get('data/users/u_test/de').blob).done['de-1-3']; i++) await sleep(50);
-    ok(JSON.parse(store.get('data/users/u_test/de').blob).done['de-1-3'], 'lesson completion pushed to account');
-    // another device writes; visibility pull merges
-    const other = JSON.parse((store.get("data/users/u_test/es") || { blob: "{}" }).blob);
-    store.set('data/users/u_test/es', { blob: JSON.stringify({ ...other, done: { 'es-1-1': { at: '2026-10-10', acc: 1, times: 1 } } }), updatedAt: 2 });
-    B.E('endRun(); syncNow(true)');
-    for (let i = 0; i < 40 && !B.P.S.langs.es.done['es-1-1']; i++) await sleep(50);
-    ok(B.P.S.langs.es.done['es-1-1'], 'pulled progress from another device');
-    ok(JSON.parse(B.w.localStorage.getItem('parlance.v2')).langs.es.done['es-1-1'], 'saved locally');
-    ok(B.w.document.querySelector('.greet h1').textContent.includes('Matt'), 'greets by name');
-    console.log('page errors (B):', B.errors.length ? B.errors.slice(0, 5) : 'none');
-    B.dom.window.close();
-  }
-  {
-    const store = new Map();
-    const C = await makeDom({ claude: fakeClaude(store, { readOnly: true }) });
-    for (let i = 0; i < 30 && C.E('Remote.status') !== 'device'; i++) await sleep(50);
-    ok(C.E('Remote.status') === 'device' && C.E('Remote.readOnly'), 'shared viewer falls back to device storage: ' + C.E('Remote.status'));
-    await sleep(2700);
-    ok(C.w.document.querySelector('.overlay.onb'), 'new viewer gets onboarding');
-    C.P.S.langs.es.done['es-1-1'] = { at: '2026-10-10', acc: 1, times: 1 }; C.E('touch("es")');
-    ok(JSON.parse(C.w.localStorage.getItem('parlance.v2')).langs.es.done['es-1-1'], 'device save works for shared viewer');
-    console.log('page errors (C):', C.errors.length ? C.errors.slice(0, 5) : 'none');
-    C.dom.window.close();
-  }
-  /* ---------- 6. talk with a cast persona (fake Claude) ---------- */
-  {
-    const prompts = [];
-    const sample = async () => ({ text: '' });
-    sample.json = async (input) => { prompts.push(input); return { reply: 'Hallo! Was darf es sein?', reply_en: 'Hi! What can I get you?', correction: { needed: prompts.length > 1, corrected: 'Ich hätte gern einen Kaffee.', corrected_en: 'I would like a coffee.', explanation: 'Use hätte gern to order politely.' }, hint: 'Einen Kaffee, bitte.' }; };
-    const claude = { use: async n => n === 'sample' ? sample : null };
-    const D = await makeDom({ claude, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de' } } } });
-    await sleep(80);
-    D.E('UI.tab="talk"; render()');
-    const scen = D.w.document.querySelector('.scen'); ok(scen && scen.textContent.includes('Lena'), 'scenario shows cast ' + (scen && scen.textContent));
-    scen.click(); await sleep(60);
-    ok(Array.isArray(prompts[0]) && prompts[0][0].content.includes('Your name is Lena'), 'persona in instructions');
-    ok(D.w.document.querySelector('.overlay.talk .msg.tutor') && D.w.document.querySelector('.overlay.talk .msg-row .cast-av'), 'tutor message with avatar');
-    D.E('talkSend("Ich will Kaffee")'); await sleep(60);
-    ok(D.w.document.querySelector('.overlay.talk .corr'), 'correction shown');
-    for (let i = 0; i < 4; i++){ D.E('talkSend("Danke")'); await sleep(30); }
-    D.E('endTalk()'); await sleep(30);
-    const save = [...D.w.document.querySelectorAll('.sheet button')].find(b => b.textContent.startsWith('Save')); ok(!!save, 'save corrections sheet'); save.click(); await sleep(30);
-    ok(D.P.S.stats.talkBest === 5 && D.P.S.badges.talk, 'talk stats + badge ' + JSON.stringify(D.P.S.stats));
-    ok(Object.keys(D.P.S.langs.de.custom).length >= 1, 'fix saved to deck');
-    console.log('page errors (D):', D.errors.length ? D.errors.slice(0, 5) : 'none');
-    ok(!D.errors.length, 'no page errors D');
-    D.dom.window.close();
-  }
-  /* ---------- 6b. answers that count explain why, and what differs (fake tutor) ---------- */
-  {
-    const prompts = [];
-    const sample = async () => ({ text: '' });
-    sample.json = async (input) => { prompts.push(input); return { correct: true, note: 'Nice.', why: 'Both greet someone and ask how they are.', differences: [{ yours: 'Hey', expected: 'Hallo', note: 'more casual' }, 'junk', { note: 'no words' }] }; };
-    const X = await makeDom({ claude: { use: async n => n === 'sample' ? sample : null }, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    for (let i = 0; i < 40 && !X.E('AI.ready'); i++) await sleep(20);
-    const D = X.w.document, foot = () => D.querySelector('.overlay:not(.out) .ov-foot'), q = s => foot().querySelector(s), qa = s => [...foot().querySelectorAll(s)];
-    const cont = () => qa('button').find(b => b.textContent === 'Continue').click();
-    X.E('startLesson("de-1-1")'); qa('button').find(b => b.textContent === 'Start lesson').click();
-    const l = X.E('Run.lesson');
-    const drive = async (type, kind, i, value) => { X.E('Run.queue[Run.pos] = makeEx(' + JSON.stringify(type) + ', Run.lesson, ' + JSON.stringify(kind) + ', ' + i + '); nextEx()'); const R = X.E('Run'); R.value = value; R.canCheck = true; await X.E('doCheck()'); };
-    // the tutor accepts a different wording: why it counts, both answers side by side, and its list of differences
-    const si = l.sentences.findIndex(s => /^Hallo, wie/.test(s.t));
-    await drive('type-e2t', 's', si, 'Hey, wie geht es dir heute?');
-    ok(foot().classList.contains('ok') && q('.fb-title').textContent.includes('Accepted'), 'tutor accepted');
-    ok(typeof prompts[0] === 'string' && prompts[0].includes('"differences"') && prompts[0].includes('"why"'), 'grading prompt asks why and what differs');
-    ok(q('.fb-note') && q('.fb-note').textContent === 'Both greet someone and ask how they are.', 'shows why it counts: ' + (q('.fb-note') && q('.fb-note').textContent));
-    ok(q('.fb-cmp') && q('.fb-cmp').textContent.includes('You wrote') && q('.fb-cmp').textContent.includes('Expected'), 'answers side by side');
-    ok(qa('.fb-yours mark.dif').map(m => m.textContent).includes('Hey,') && qa('.fb-yours mark.dif').map(m => m.textContent).includes('heute?'), 'your extra words are marked ' + qa('.fb-yours mark.dif').map(m => m.textContent));
-    ok(qa('.fb-diffs li').length === 1 && /Hey → Hallo · more casual/.test(q('.fb-diffs li').textContent), 'tutor’s differences listed, junk dropped ' + qa('.fb-diffs li').map(x => x.textContent));
-    ok(!q('.fb-report'), 'no report link inside a non-owner’s Claude: feedback is web-only');
-    cont();
-    // an umlaut typed as ue counts, says why, and marks the word
-    const vi = l.vocab.findIndex(v => v.t === 'Tschüss');
-    await drive('type-e2t', 'v', vi, 'Tschuess');
-    ok(foot().classList.contains('ok') && /^Only the umlaut differs \(Tschüss\)/.test(q('.fb-note').textContent), 'umlaut note ' + q('.fb-note').textContent);
-    ok(qa('.fb-ans .w.dif').map(x => x.textContent).join() === 'Tschüss' && qa('.fb-yours mark.dif').map(x => x.textContent).join() === 'Tschuess' && !q('.fb-diffs'), 'umlaut word marked on both sides');
-    cont();
-    // another listed answer is right, and the main one is shown
-    await drive('type-e2t', 'v', vi, 'Tschüs');
-    ok(foot().classList.contains('ok') && q('.fb-note').textContent === 'That’s another right way to say it.' && q('.fb-ans').textContent.includes('Tschüss'), 'alternate answer shows the main one');
-    cont();
-    // an exact answer stays simple
-    await drive('type-e2t', 'v', vi, 'Tschüss');
-    ok(foot().classList.contains('ok') && !q('.fb-cmp') && !q('.fb-note'), 'exact answer has no comparison');
-    cont();
-    // speech that is close enough says how much came through and marks what didn't
-    const pi = l.sentences.findIndex(s => P.tileTokens(s.t).length >= 4), said = P.tileTokens(l.sentences[pi].t).slice(0, -1).join(' ');
-    X.E('S.settings.speaking = true');
-    await drive('speak', 's', pi, said);
-    ok(foot().classList.contains('ok') && /^We caught \d+ of \d+ words, so it counts\./.test(q('.fb-note').textContent), 'speech note ' + q('.fb-note').textContent);
-    ok(q('.fb-k').textContent === 'Heard' && !q('.heard') && qa('.fb-ans .w.dif').length === 1, 'heard vs expected, missing word marked');
-    cont();
-    X.E('endRun()');
-    console.log('page errors (X):', X.errors.length ? X.errors.slice(0, 5) : 'none'); ok(!X.errors.length, 'no page errors X');
-    X.dom.window.close();
-  }
-  /* ---------- 7. update safety: stable keys, migrations, live packs, banner ---------- */
-  {
-    // legacy index keys from v2/v3 saves migrate to stable text keys and keep their schedule
-    const legacy = { v: 3, settings: { onboarded: true, lang: 'de', seenVersion: '3.0.0' }, days: {}, langs: { de: { done: { 'de-1-1': { at: '2026-10-01', acc: 1, times: 1 } }, cards: { 'de-1-1|v|0': { ef: 2.6, n: 3, iv: 9, due: '2026-10-20', ts: 5 }, 'de-1-1|s|1': { ef: 2.5, n: 1, iv: 1, due: '2026-10-11', ts: 5 } }, xp: 30 }, es: {} }, gen: { de: [], es: [] } };
-    const M = await makeDom({ seed: { 'parlance.v2': legacy } });
-    const cards = M.P.S.langs.de.cards;
-    ok(cards['de-1-1|v|~hallo'] && cards['de-1-1|v|~hallo'].n === 3 && !cards['de-1-1|v|0'], 'legacy card key migrated ' + JSON.stringify(Object.keys(cards)));
-    ok(Object.keys(cards).some(k => k.startsWith('de-1-1|s|~')), 'sentence key migrated');
-    ok(M.P.S.v === 12 && M.P.S.social && M.P.S.social.friends && M.P.S.settings.mascot === 'pip', 'schema version ' + M.P.S.v);
-    ok(M.E('dueEntries("de").length + learnedEntries("de").length') >= 2, 'migrated cards resolve');
-    // stable keys are unique within every lesson
-    for (const lang of LANG_IDS) for (const l of M.E('coreOrder(' + JSON.stringify(lang) + ')')){ const vk = l.vocab.map((_, i) => M.P.itemKey(l, 'v', i)), sk = l.sentences.map((_, i) => M.P.itemKey(l, 's', i)); ok(new Set(vk).size === vk.length && new Set(sk).size === sk.length, 'unique item keys ' + l.id); }
-    // what's new shows once for people updating from an older version
-    await sleep(700);
-    ok(M.w.document.querySelector('.sheet .whatsnew'), 'what’s new sheet for updaters');
-    ok(M.P.S.settings.seenVersion === M.P.APP_VERSION, 'version marked seen');
-    [...M.w.document.querySelectorAll('.sheet button')].find(b => b.textContent.includes('go')).click();
-    // live content pack: new unit + a patch of an existing lesson + a story; invalid lessons are skipped
-    const lessonJSON = { id: 'de-p1-1', title: 'At the bike shop', tip: { title: 'Separable verbs', body: 'The prefix goes to the end: **Ich pumpe den Reifen auf.**', examples: [['Ich repariere das Fahrrad.', 'I’m fixing the bike.']] },
-      vocab: [['das Fahrrad', 'bike|bicycle', 'n'], ['der Reifen', 'tire|tyre', 'm'], ['die Kette', 'chain', 'f'], ['reparieren', 'to repair|to fix'], ['die Bremse', 'brake', 'f'], ['das Licht', 'light', 'n']],
-      sentences: [['Mein Fahrrad ist kaputt.', 'My bike is broken.'], ['Der Reifen ist platt.', 'The tire is flat.|The tyre is flat.'], ['Können Sie die Bremse reparieren?', 'Can you repair the brake?|Can you fix the brake?'], ['Das Licht geht nicht.', 'The light doesn’t work.|The light is not working.']],
-      blanks: [['Ich ___ das Fahrrad.', 'repariere|reparierst|repariert', 'I’m fixing the bike.'], ['Der ___ ist platt.', 'Reifen|Kette|Licht', 'The tire is flat.'], ['Die ___ ist kaputt.', 'Bremse|Reifen|Licht', 'The brake is broken.']] };
-    const patched = JSON.parse(JSON.stringify(lessonJSON)); patched.id = 'de-1-1'; patched.title = 'Hello & goodbye (patched)';
-    const docs = [{ id: 'bonus-de', kind: 'pack', lang: 'de', title: 'Bikes', units: [{ title: 'Bonus lessons', level: 'A2', lessons: [lessonJSON, { id: 'de-bad', title: 'Broken', vocab: [], sentences: [], blanks: [] }] }], lessons: [patched],
-      stories: [{ id: 'de-s99', level: 'A2', title: 'Ein platter Reifen', en: 'A flat tire', scene: 'shop', items: [['emre', 'Hallo Jonas! Was ist los?', 'Hi Jonas! What’s up?'], ['jonas', 'Mein Reifen ist platt.', 'My tire is flat.'], ['?', 'What is wrong?', 'A flat tire|A broken light|A lost key'], ['emre', 'Kein Problem, ich repariere ihn.', 'No problem, I’ll fix it.']] }] },
-      { id: 'config', kind: 'config', latest: '99.0.0' }];
-    M.P.applyContentDocs(docs);
-    ok(M.E('CORE.has("de-p1-1")') && M.E('getLesson("de-p1-1").level') === 'A2', 'pack lesson added at its level');
-    ok(M.E('getLesson("de-1-1").title') === 'Hello & goodbye (patched)' && M.P.S.langs.de.done['de-1-1'], 'patch replaces lesson, progress kept');
-    ok(!M.E('CORE.has("de-bad")') && M.P.Packs.errors.some(e => e.includes('de-bad')), 'invalid pack lesson skipped: ' + JSON.stringify(M.P.Packs.errors));
-    ok(M.P.allStories().some(s => s.id === 'de-s99'), 'pack story added');
-    ok(M.w.document.getElementById('update-banner'), 'update banner shows for newer version');
-    ok(JSON.parse(M.w.localStorage.getItem('parlance.content')).length === 2, 'content cached for next visit');
-    // the new lesson plays end to end
-    M.E('startLesson("de-p1-1")'); [...M.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson').click();
-    let g = 0; while (M.E('Run.active && !Run.finished') && g++ < 200){ const ex = M.E('Run.cur'); if (ex.type === 'teach'){} else if (ex.type === 'match'){ M.E('Run.cur.items.length'); M.E('showFeedback(Run.cur, {ok:true, level:"exact"})'); } else { const R = M.E('Run'); R.value = ex.type === 'bank-t2e' ? M.P.tileTokens(ex.item.e[0]).join(' ') : ex.type.startsWith('bank') || ex.type === 'listen' ? M.P.tileTokens(ex.item.t).join(' ') : (ex.accepted ? ex.accepted[0] : ex.correct); R.canCheck = true; M.E('doCheck()'); } [...M.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Continue').click(); }
-    ok(M.P.S.langs.de.done['de-p1-1'], 'pack lesson completed');
-    ok(Object.keys(M.P.S.langs.de.cards).some(k => k.startsWith('de-p1-1|v|~das_fahrrad')), 'pack lesson cards use stable keys');
-    // a pack can be switched off and its lessons disappear without touching progress
-    M.P.applyContentDocs([{ ...docs[0], enabled: false }]);
-    ok(!M.E('CORE.has("de-p1-1")') && M.P.S.langs.de.done['de-p1-1'], 'disabled pack hidden, progress kept');
-    ok(M.E('getLesson("de-1-1").title') === 'Hello & goodbye', 'patch removed with the pack');
-    ok(!M.w.document.getElementById('update-banner'), 'banner gone without config');
-    console.log('page errors (M):', M.errors.length ? M.errors.slice(0, 5) : 'none'); ok(!M.errors.length, 'no page errors M');
-    M.dom.window.close();
-  }
-  /* ---------- 8. feedback + owner Studio loop ---------- */
-  {
-    const store = new Map();
-    store.set('feedback/u_learner', { items: [{ id: 'f1', at: Date.now() - 5000, type: 'content', text: 'My answer "Hi" should count for Hallo', ctx: { lang: 'de', lessonId: 'de-1-1', exType: 'type-t2e' } }, { id: 'f2', at: Date.now() - 4000, type: 'rating', rating: 1, text: 'Too hard', ctx: { lessonId: 'de-7-1' } }] });
-    const prompts = [];
-    const sample = async () => ({ text: '' });
-    sample.json = async (input) => { prompts.push(input); return { proposals: [{ title: 'Accept “hi” for Hallo', kind: 'content', summary: 'Add hi as an accepted answer.', problem: 'Learners type hi.', change: 'In de-1-1 add “hi” to the accepted English for Hallo.', evidence: ['f1'], impact: 2, effort: 1, areas: ['lessons'] }] }; };
-    const F = await makeDom({ claude: fakeClaude(store, { owner: true, sample }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    for (let i = 0; i < 40 && !(F.P.Live.owner && F.E('Remote.status') === 'synced'); i++) await sleep(40);
-    ok(F.P.Live.owner, 'owner detected');
-    // learner-side: send feedback from Me
-    F.E('UI.tab="me"; render()');
-    [...F.w.document.querySelectorAll('button')].find(b => b.textContent.includes('Send feedback')).click();
-    F.w.document.querySelector('.sheet textarea').value = 'Add more food words please';
-    [...F.w.document.querySelectorAll('.sheet button')].find(b => b.textContent === 'Send').click();
-    for (let i = 0; i < 30 && !(store.get('feedback/u_test') || { items: [] }).items.length; i++) await sleep(30);
-    ok((store.get('feedback/u_test') || { items: [] }).items.some(x => x.text === 'Add more food words please' && x.ctx && x.ctx.app), 'feedback stored with context');
-    // Studio: synthesize, approve, brief
-    ok([...F.w.document.querySelectorAll('button')].some(b => b.textContent === 'Open Studio'), 'Studio entry for owner');
-    await F.E('openStudio()');
-    ok(F.w.document.querySelectorAll('.fb-item').length === 2, 'inbox lists notes (ratings separate) ' + F.w.document.querySelectorAll('.fb-item').length);
-    await F.E('synthesize(false)');
-    const props = [...store.keys()].filter(k => k.startsWith('proposals/p'));
-    ok(props.length === 1 && store.get(props[0]).status === 'pending' && store.get('proposals/_meta').lastSynthAt, 'proposal created pending');
-    ok(typeof prompts[0] === 'string' && prompts[0].includes('My answer') && prompts[0].includes('"rating":1'), 'synthesis prompt includes notes and ratings');
-    const approve = [...F.w.document.querySelectorAll('.proposal button')].find(b => b.textContent === 'Approve'); ok(!!approve, 'approve button'); approve.click();
-    for (let i = 0; i < 30 && store.get(props[0]).status !== 'approved'; i++) await sleep(30);
-    ok(store.get(props[0]).status === 'approved' && !('id' in store.get(props[0])), 'proposal approved, stored without id field');
-    // content tools: announce + mark latest
-    F.E('Studio.tab="content"; drawStudio()');
-    F.w.document.querySelector('.overlay.studio input.input').value = 'New stories!';
-    [...F.w.document.querySelectorAll('.overlay.studio button')].find(b => b.textContent === 'Send to everyone').click();
-    for (let i = 0; i < 30 && !(store.get('content/config') || {}).announce; i++) await sleep(30);
-    ok(store.get('content/config').announce.title === 'New stories!', 'announcement stored');
-    F.E('closeStudio()');
-    // quick rating on a finish screen
-    F.E('startLesson("de-1-2")'); [...F.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent === 'Start lesson').click(); F.E('Run.pos = Run.queue.length; nextEx()');
-    const hard = [...F.w.document.querySelectorAll('.overlay:not(.out) .rate button')].find(b => b.textContent === 'Too hard'); ok(!!hard, 'rating chips on finish'); hard.click();
-    for (let i = 0; i < 30 && !(store.get('feedback/u_test').items.some(x => x.type === 'rating')); i++) await sleep(30);
-    ok(store.get('feedback/u_test').items.some(x => x.type === 'rating' && x.rating === 1 && x.ctx.lessonId === 'de-1-2'), 'rating stored');
-    F.E('endRun()');
-    // close the loop: ship the approved proposal, and the learner's note is stamped resolved with the version and message
-    await F.E('openStudio()');
-    F.E('Studio.tab="proposals"; Studio.filter="approved"; drawStudio()');
-    const thanksTa = [...F.w.document.querySelectorAll('.overlay.studio .proposal textarea')].find(t => /people? who asked|person who asked/.test(t.placeholder)); ok(!!thanksTa, 'thanks box on an approved proposal');
-    thanksTa.value = 'Hi now counts for Hallo.';
-    [...F.w.document.querySelectorAll('.overlay.studio .proposal button')].find(b => /Mark shipped/.test(b.textContent)).click();
-    for (let i = 0; i < 40 && store.get(props[0]).status !== 'shipped'; i++) await sleep(30);
-    const rf = store.get('feedback/u_learner').items.find(x => x.id === 'f1');
-    ok(store.get(props[0]).status === 'shipped' && store.get(props[0]).version === F.E('APP_VERSION'), 'proposal marked shipped with the version');
-    ok(rf.resolved && rf.resolved.note === 'Hi now counts for Hallo.' && rf.resolved.proposal === props[0].replace('proposals/', '') && rf.resolved.version === F.E('APP_VERSION'), 'the note behind it is closed with the message');
-    ok(!store.get('feedback/u_learner').items.find(x => x.id === 'f2').resolved, 'other notes stay open');
-    F.E('Studio.tab="feedback"; Studio.fbShow="closed"; drawStudio()');
-    ok(F.w.document.querySelectorAll('.overlay.studio .fb-item').length === 1, 'closed notes are listed under Closed');
-    // a note straight to the build queue, and a quiet close
-    F.E('Studio.fbShow="open"; drawStudio()');
-    await F.E('buildFromNote(Studio.fb.find(f => f.text === "Add more food words please"))');
-    ok([...store.keys()].some(k => k.startsWith('proposals/p') && store.get(k).source === 'note' && store.get(k).status === 'approved' && store.get(k).evidence.length === 1), 'Build this queues an approved proposal citing the note');
-    await F.E('dismissNote(Studio.fb.find(f => f.text === "Add more food words please"))');
-    ok(store.get('feedback/u_test').items.find(x => x.text === 'Add more food words please').resolved.quiet === true, 'close without building is quiet');
-    F.E('closeStudio()');
-    console.log('page errors (F):', F.errors.length ? F.errors.slice(0, 5) : 'none'); ok(!F.errors.length, 'no page errors F');
-    F.dom.window.close();
-    // the learner opens Parlance after the fix: thanked once, then it never repeats
-    {
-      const st = new Map(); st.set('feedback/u_learner', { items: [{ id: 'f1', at: 1, type: 'content', text: 'Hi should count', resolved: { at: 5, version: '9.9.9', proposal: 'p1', note: 'Hi now counts for Hallo.' } }, { id: 'f3', at: 2, type: 'idea', text: 'Dark mode', resolved: { at: 5, version: '9.9.9', proposal: 'p2', quiet: true } }, { id: 'f4', at: 3, type: 'idea', text: 'Still open' }] });
-      const L = await makeDom({ claude: fakeClaude(st, { uid: 'u_learner' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-      L.E('S.settings.seenVersion = APP_VERSION');
-      for (let i = 0; i < 60 && !L.w.document.querySelector('.heard'); i++) await sleep(60);
-      const heard = L.w.document.querySelector('.heard');
-      ok(heard && heard.textContent.includes('Hi should count') && heard.textContent.includes('9.9.9') && heard.textContent.includes('Hi now counts for Hallo.'), 'learner is thanked with their note and the message');
-      ok(!heard.textContent.includes('Dark mode') && !heard.textContent.includes('Still open'), 'quiet and open notes get no thanks');
-      for (let i = 0; i < 40 && !st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt; i++) await sleep(30);
-      ok(st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt && st.get('feedback/u_learner').items.find(x => x.id === 'f1').resolved.version === '9.9.9', 'thanks is stamped heard and keeps what the owner wrote');
-      L.w.document.querySelectorAll('.sheet-back').forEach(e => e.remove());
-      ok((await L.E('maybeThanks()')) === false && !L.w.document.querySelector('.heard'), 'the thanks does not come back');
-      // seen here, but the heard stamp never reached the account (offline): the next check stamps it, with no second thanks
-      const f1 = st.get('feedback/u_learner').items.find(x => x.id === 'f1'); delete f1.heardAt;
-      ok((await L.E('maybeThanks()')) === false && !L.w.document.querySelector('.heard'), 'a thanks seen here is not shown again');
-      for (let i = 0; i < 40 && !st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt; i++) await sleep(30);
-      ok(st.get('feedback/u_learner').items.find(x => x.id === 'f1').heardAt, 'a missing heard stamp is written on the next check, so other devices skip it');
-      console.log('page errors (L):', L.errors.length ? L.errors.slice(0, 5) : 'none'); ok(!L.errors.length, 'no page errors L');
-      L.dom.window.close();
-    }
-    // sending a note and stamping a thanks heard at the same moment, over a real network's lag: neither write loses the other's change
-    {
-      const st = new Map(); st.set('feedback/u_learner', { items: [{ id: 'f5', at: 4, type: 'idea', text: 'More stories', resolved: { at: 6, version: '9.9.9', proposal: 'p3', note: 'Three new stories.' }, heardAt: 7 }] });
-      const R = await makeDom({ claude: laggyClaude(st, { uid: 'u_learner' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-      for (let i = 0; i < 80 && !R.E('Remote.ready'); i++) await sleep(50);
-      delete st.get('feedback/u_learner').items[0].heardAt;   // heard already at boot (no sheet); now it's stamped while a note goes out
-      await R.E('Promise.all([queueFeedback({ id: "f6", at: 8, type: "idea", text: "Italian songs", ctx: {} }), markHeard([{ id: "f5" }])])');
-      const after = st.get('feedback/u_learner').items;
-      ok(after.find(x => x.id === 'f5').heardAt && after.some(x => x.id === 'f6'), 'a note sent while a thanks is stamped keeps both ' + JSON.stringify(after.map(x => [x.id, !!x.heardAt])));
-      console.log('page errors (R):', R.errors.length ? R.errors.slice(0, 5) : 'none'); ok(!R.errors.length, 'no page errors R');
-      R.dom.window.close();
-    }
-    // inside someone else's Claude, feedback goes to the web version instead
-    {
-      const st = new Map();
-      const N = await makeDom({ claude: fakeClaude(st, { uid: 'u_other' }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-      await sleep(300);
-      ok(N.E('feedbackWebOnly()') === true && N.E('quickRating({})') === null, 'non-owner in Claude: no rating chips');
-      N.E('UI.tab="me"; render()');
-      [...N.w.document.querySelectorAll('button')].find(b => b.textContent.includes('Send feedback')).click();
-      const link = N.w.document.querySelector('.sheet a.btn');
-      ok(link && /parlance-iota\.vercel\.app/.test(link.href) && !N.w.document.querySelector('.sheet textarea'), 'Send feedback points to the web version');
-      N.dom.window.close();
-    }
-    // a view-only shared viewer: feedback can't be written, so the fallback appears and the note stays queued
-    const store2 = new Map();
-    const V = await makeDom({ claude: fakeClaude(store2, { readOnly: true }), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
-    await sleep(200);
-    await V.E('queueFeedback({ id: "fx", at: 1, type: "idea", text: "hola", ctx: {} })');
-    ok(V.E('Feedback.canWrite') === false && JSON.parse(V.w.localStorage.getItem('parlance.outbox')).length === 1, 'view-only viewer keeps note in outbox');
-    V.E('feedbackFallback({ id: "fx", type: "idea", text: "hola" })'); await sleep(30);
-    ok([...V.w.document.querySelectorAll('.sheet button')].some(b => b.textContent === 'Copy note'), 'fallback offers copy');
-    console.log('page errors (V):', V.errors.length ? V.errors.slice(0, 5) : 'none'); ok(!V.errors.length, 'no page errors V');
-    V.dom.window.close();
-  }
-  /* ---------- notes seen on another device stay seen, even when the account sync is slow ---------- */
-  {
-    const ver = fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
-    const ann = 'a' + (Date.now() - 60000).toString(36), config = { kind: 'config', announce: { id: ann, title: 'New stories!', body: 'Three new stories.' } };
-    const core = s => ({ blob: JSON.stringify({ settings: { onboarded: true, lang: 'de', ts: 5, ...s }, days: {}, badges: {}, stats: {} }), updatedAt: 5 });
-    // this phone was last opened a few versions ago; since then the account saw this version and the announcement on a laptop.
-    // The content arrives at once, but the account takes longer than the first screen waits.
-    const st = new Map([['content/config', config], ['data/users/u_test/core', core({ seenVersion: ver, seenAnnounce: ann })]]);
-    const O = await makeDom({ claude: laggyClaude(st, {}, (p, k) => p.endsWith('/core') && k === 'get' ? 3600 : 20), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '4.20.0', ts: 1 } } } });
-    const noteUp = () => !!O.w.document.querySelector('.sheet .whatsnew, .sheet .announce');
-    let shown = false;
-    for (let i = 0; i < 120 && O.E('Remote.status') !== 'synced'; i++){ await sleep(50); shown = shown || noteUp(); }
-    for (let i = 0; i < 30; i++){ await sleep(50); shown = shown || noteUp(); }
-    ok(O.E('Remote.status') === 'synced' && !shown, 'what’s new and an announcement seen on another device don’t show again on a slow sync');
-    ok(O.P.S.settings.seenVersion === ver && O.P.S.settings.seenAnnounce === ann, 'this device learns they were seen ' + JSON.stringify([O.P.S.settings.seenVersion, O.P.S.settings.seenAnnounce]));
-    console.log('page errors (O):', O.errors.length ? O.errors.slice(0, 5) : 'none'); ok(!O.errors.length, 'no page errors O');
-    O.dom.window.close();
-    // an announcement nobody on this account has seen still shows, once
-    const st2 = new Map([['content/config', config], ['data/users/u_test/core', core({ seenVersion: ver, seenAnnounce: '' })]]);
-    const Q = await makeDom({ claude: fakeClaude(st2), seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    for (let i = 0; i < 60 && !Q.w.document.querySelector('.sheet .announce'); i++) await sleep(50);
-    ok(Q.w.document.querySelector('.sheet .announce') && Q.P.S.settings.seenAnnounce === ann, 'a new announcement shows after the sync');
-    Q.w.document.querySelectorAll('.sheet-back').forEach(e => e.remove());
-    Q.E('maybeAnnounce()');
-    ok(!Q.w.document.querySelector('.sheet .announce'), 'and only once');
-    for (let i = 0; i < 40 && JSON.parse(st2.get('data/users/u_test/core').blob).settings.seenAnnounce !== ann; i++) await sleep(50);
-    ok(JSON.parse(st2.get('data/users/u_test/core').blob).settings.seenAnnounce === ann, 'the account remembers it for other devices');
-    console.log('page errors (Q):', Q.errors.length ? Q.errors.slice(0, 5) : 'none'); ok(!Q.errors.length, 'no page errors Q');
-    Q.dom.window.close();
-  }
-  /* ---------- resuming a lesson ---------- */
-  {
-    const seed = { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } };
-    const A = await makeDom({ seed });
-    const btn = (D, t) => [...D.w.document.querySelectorAll('.overlay:not(.out) .ov-foot button')].find(b => b.textContent.startsWith(t));
-    ok(!A.w.document.querySelector('.card.resume'), 'no resume card before a lesson is started');
-    A.E('startLesson("de-1-2")'); btn(A, 'Start lesson').click();
-    ok(!A.w.localStorage.getItem('parlance.resume') === false, 'the lesson is saved as soon as it starts');
-    A.E('Run.pos = 6; Run.xp = 10; Run.combo = 2; Run.first.set(Run.queue[2].id, "exact"); nextEx()');
-    const raw = A.w.localStorage.getItem('parlance.resume'), saved = JSON.parse(raw);
-    ok(saved.id === 'de-1-2' && saved.pos === 6 && saved.xp === 10, 'position and score are saved');
-    const total = A.E('Run.queue.length'), exId = A.E('Run.queue[6].id');
-    A.E('endRun()');   // Leave
-    ok(A.w.localStorage.getItem('parlance.resume'), 'leaving keeps the saved lesson');
-    A.dom.window.close();
-    // a reload: the card on Learn brings the lesson back as it was
-    const B = await makeDom({ seed, storage: { 'parlance.resume': raw } });
-    const card = B.w.document.querySelector('.card.resume');
-    ok(card && card.textContent.includes(B.E('getLesson("de-1-2").title')), 'resume card on Learn');
-    [...card.querySelectorAll('button')].find(b => b.textContent === 'Resume lesson').click();
-    ok(B.E('Run.started && Run.pos === 6 && Run.xp === 10 && Run.combo === 2 && Run.queue.length === ' + total + ' && Run.cur.id === ' + exId), 'resume restores the place and the score');
-    ok(B.E('Run.queue.every(ex => ex.lesson === Run.lesson && (ex.kind !== "v" && ex.kind !== "s" || (ex.kind === "v" ? Run.lesson.vocab : Run.lesson.sentences).includes(ex.item)))'), 'restored exercises point at the lesson’s own items');
-    ok(B.E('Run.first.size') === 1 && B.E('Run.taught.size') > 0, 'answers so far and words taught come back');
-    ok(B.E('buildLesson(getLesson("de-1-2")).every(ex => ex.id > ' + exId + ')'), 'new exercise ids never reuse the saved ones');
-    B.E('Run.pos = Run.queue.length; nextEx()');
-    ok(!B.w.localStorage.getItem('parlance.resume'), 'finishing the lesson clears it');
-    B.E('endRun()');
-    ok(!B.w.document.querySelector('.card.resume'), 'no card once the lesson is done');
-    B.dom.window.close();
-    // from the lesson's own intro: pick up, or start over
-    const C = await makeDom({ seed, storage: { 'parlance.resume': raw } });
-    C.E('startLesson("de-1-2")');
-    ok(btn(C, 'Pick up where you left off') && !btn(C, 'Start lesson'), 'the intro offers to pick up');
-    btn(C, 'Start over').click();
-    ok(C.E('Run.pos') === 0 && C.E('Run.started') && C.E('Run.xp') === 0, 'start over begins again');
-    ok(JSON.parse(C.w.localStorage.getItem('parlance.resume')).pos === 0, 'start over replaces the saved lesson');
-    C.E('endRun()');
-    // too old, another account, or a lesson that changed: nothing is offered
-    const old = JSON.stringify({ ...saved, at: Date.now() - 8 * 86400000 }), other = JSON.stringify({ ...saved, owner: 'someone-else' });
-    const changed = JSON.stringify({ ...saved, sig: [saved.sig[0] + 1, saved.sig[1], saved.sig[2]] });
-    for (const [name, s] of [['older than a week', old], ['from another account', other], ['for a changed lesson', changed]]){
-      const D = await makeDom({ seed: { 'parlance.v2': { owner: 'me', settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } }, storage: { 'parlance.resume': s } });
-      ok(!D.w.document.querySelector('.card.resume'), 'no resume card when it is ' + name);
-      D.dom.window.close();
-    }
-    console.log('page errors (resume):', C.errors.length || B.errors.length ? [...C.errors, ...B.errors].slice(0, 5) : 'none'); ok(!C.errors.length && !B.errors.length, 'no page errors resuming');
-    C.dom.window.close();
-  }
-  /* ---------- 9. film, sounds, parrot ---------- */
-  {
-    const G = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    for (const name of Object.keys(G.E('SOUNDS'))) G.E('playSound(' + JSON.stringify(name) + ', 0.5)');
-    G.E('openFilm({ autoplay: false, live: true })');
-    ok(G.w.document.querySelector('.overlay.film .film-svg'), 'film stage');
-    for (const t of [0, 3, 6.5, 9, 11, 14, 17, 20, 23.5, 25, 28, 30.5, 33, 35.5, 38, 41, 44, 49.6]){ G.E('filmSeek(' + t + ')'); }
-    G.E('filmSeek(12)');
-    ok(G.w.document.querySelector('#f-av-lena').style.visibility === 'visible' && G.w.document.querySelector('#f-phone').style.visibility === 'hidden', 'film scene 3 visible, the phone not yet');
-    ok(/translate\(276/.test(G.w.document.querySelector('#f-b-pip').getAttribute('transform')), 'Pip position at 12s ' + G.w.document.querySelector('#f-b-pip').getAttribute('transform'));
-    ok(G.w.document.querySelector('.film-cap').textContent.includes('Berlin'), 'caption at 12s');
-    G.E('filmSeek(19)'); ok(G.w.document.querySelector('#f-bi-pip').classList.contains('cheer'), 'Pip mood follows the film');
-    G.E('filmSeek(8.8)'); ok(['kiwi', 'mango', 'kakadu', 'rojo'].every(id => G.w.document.querySelector('#f-b-' + id).style.visibility === 'visible'), 'the other four birds join Pip on the perch');
-    G.E('filmSeek(26)'); ok(G.w.document.querySelector('#pg-story').style.visibility === 'visible' && G.w.document.querySelector('#pg-talk').style.visibility === 'hidden', 'the phone shows the story at 26s');
-    G.E('filmSeek(32)'); ok(G.w.document.querySelector('#lg-3').getAttribute('transform') !== G.w.document.querySelector('#lg-0').getAttribute('transform') && /XP/.test(G.w.document.querySelector('#lg-xp3').textContent), 'the league has moving rows');
-    G.E('filmSeek(48)'); ok(G.w.document.querySelector('#f-end0').style.visibility === 'visible' && G.w.document.querySelectorAll('#f-bs-pip, #f-bs-kiwi').length === 2, 'the end card');
-    G.E('filmPlay()'); await sleep(120); G.E('filmPause()');
-    ok(G.E('Film.t') > 19, 'film plays forward ' + G.E('Film.t'));
-    G.E('filmSeek(26)'); G.E('filmSeek(12)'); for (let i = 0; i < 20 && !((G.w.document.querySelector('.film-cap') || {}).textContent || '').includes('Berlin'); i++) await sleep(50);
-    ok(((G.w.document.querySelector('.film-cap') || {}).textContent || '').includes('Berlin'), 'scrubbing back brings the caption back');
-    G.E('filmSeek(35.5)'); [...G.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Close').click();
-    ok(G.P.S.settings.filmSeen && !G.E('Film.open'), 'film closes and is remembered');
-    ok(!G.w.document.querySelector('.overlay') && !G.w.document.body.classList.contains('locked'), 'closing the film goes straight back to the app');
-    { /* the birds are live rigs on the film's clock, and nothing moves the whole stage (that made phones repaint every frame) */
-      G.E('openFilm({ autoplay: false, live: true })');
-      ok(G.w.document.querySelector('#f-bi-pip svg.rig.f-rig') && G.E('Film.rigs.pip.mood') === 'happy', 'the film’s birds are live rigs');
-      G.E('filmSeek(19)'); ok(G.E('Film.rigs.pip.mood') === 'cheer', 'a live bird takes the film’s mood');
-      G.E('filmSeek(8.8)'); ok(G.E('Film.rigs.kiwi.mood') === 'wave' && G.E('Film.rigs.pip.mood') === 'love', 'every bird on the perch has its own mood');
-      let still = true; for (const t of [0.5, 6, 20, 47]){ G.E('filmSeek(' + t + ')'); if (G.w.document.querySelector('#f-cam').getAttribute('transform')) still = false; }
-      ok(still, 'no camera move over the whole stage');
-      /* what moves every frame lives on layers the compositor moves (no redrawing): the rays, the glows, the fronds and each firefly */
-      G.E('filmSeek(20)');
-      const rays = G.w.document.querySelector('#f-rays'), glow = G.w.document.querySelector('#f-glow-a'), fly = G.w.document.querySelector('#f-fl3'), frond = G.w.document.querySelector('#f-fr1');
-      ok(rays && rays.tagName === 'DIV' && /rotate\(50\.00deg\)/.test(rays.style.transform) && glow.tagName === 'DIV' && /scale\(/.test(glow.style.transform) && /translate\(calc/.test(fly.style.transform) && /rotate\(.*deg\)/.test(frond.style.transform), 'rays, glows, fireflies and fronds are turned by CSS transforms: ' + rays.style.transform);
-      ok(!G.w.document.querySelector('.f-scene #f-rays, .f-scene #f-glow-a, .f-scene .f-fly, .f-scene #f-ring'), 'the scene layer holds none of what changes every frame');
-      ok(G.w.document.body.classList.contains('film-cover') && G.E('typeof Rig.hold') === 'function', 'while the film fills the screen, the page behind it is hidden and its birds wait');
-      G.E('filmSeek(48)'); ok(G.w.document.querySelector('#f-title').style.opacity === '0' && G.w.document.querySelector('#f-cast').style.opacity === '0' && G.w.document.querySelector('#f-av-lena').style.visibility === 'visible', 'a scene that is over stays hidden even where its parts were shown');
-      G.E('filmSeek(49.3); filmPlay()'); for (let i = 0; i < 80 && G.E('Film.open'); i++) await sleep(50);
-      ok(!G.E('Film.open') && !G.w.document.querySelector('.overlay') && G.E('UI.tab') === 'learn', 'played to the end, the film goes back into the app by itself');
-      ok(!G.w.document.body.classList.contains('film-cover'), 'and the page behind it is back');
-      G.E('UI.tab = "me"; render()');
-      const wb = [...G.w.document.querySelectorAll('#app button')].find(b => b.textContent.includes('Watch the intro film'));
-      wb.click(); ok(G.E('Film.open') && !G.E('Film.setup') && G.w.document.querySelectorAll('.overlay').length === 1, 'Me opens the film');
-      [...G.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Close').click();
-      ok(!G.E('Film.open') && !G.w.document.querySelector('.overlay') && G.E('UI.tab') === 'me' && G.w.document.querySelector('#app').textContent.includes('Watch the intro film'), 'closing it returns to Me as it was');
-      G.E('UI.tab = "learn"; render()');
-    }
-    { /* the film as video: every bird has one, each matches the film as it is now, and the app plays the learner's own */
-      const FV = require(path.join(ROOT, 'dev', 'film.js')), man = FV.readManifest(), birds = Object.keys(G.E('MASCOTS'));
-      ok(JSON.stringify(G.E('MEDIA.film.birds').slice().sort()) === JSON.stringify(birds.slice().sort()), 'every bird learners can pick has a film video');
-      for (const id of birds){ try { await G.E('loadMascot(' + JSON.stringify(id) + ')'); } catch (e) {} }
-      ok(G.E('pipSVG("happy", 100, undefined, Bird.birds.rojo)').includes('data-s="patchL"') && !G.E('Bird.birds.rojo.slots.find(s => s.id === "patchL").showWith'), 'Rojo keeps the patches round its eyes when Kakadu loaded first (no bird changes the shared draw order)');
-      const stale = birds.filter(id => { const f = path.join(ROOT, 'media', 'film', id + '.mp4'), m = man.birds && man.birds[id]; return !fs.existsSync(f) || fs.statSync(f).size < 100000 || !m || m.print !== FV.filmPrint(G.E(FV.PRINT_EXPR(id)), ROOT); });
-      ok(!stale.length, 'each film video matches the film as it is now (if not, run node dev/film.js): ' + stale.join(', '));
-      G.E('openFilm({ autoplay: false })');
-      const v = G.w.document.querySelector('.overlay.film video.f-video');
-      ok(v && v.getAttribute('src') === 'media/film/pip.mp4' && v.muted && !G.w.document.querySelector('.overlay.film .f-scene') && G.E('Film.mode') === 'video', 'the film plays as video, the learner’s bird’s own');
-      ok(!G.w.document.querySelector('.overlay.film input[type=range], .overlay.film .f-play') && G.w.document.querySelectorAll('.overlay.film .ov-foot button').length === 1, 'no pause or scrubbing: the one button is the way on');
-      G.E('filmSeek(20)'); ok(Math.abs(v.currentTime - 20) < 0.01, 'the video follows the film’s clock');
-      /* a video that isn't ready yet: the film and the song wait (with a loading sign), then start with it */
-      G.E('Object.defineProperty(Film.video, "readyState", { configurable: true, get: () => 1 }); filmPlay()');
-      ok(G.E('Film.pending') && !G.w.document.querySelector('.overlay.film .film-big').hidden && G.E('Song.mode') !== 'film', 'a video still loading: the film and the song wait');
-      G.E('Object.defineProperty(Film.video, "readyState", { configurable: true, get: () => 4 }); Film.video.dispatchEvent(new Event("canplay"))');
-      ok(!G.E('Film.pending') && G.E('Film.playing') && G.w.document.querySelector('.overlay.film .film-big').hidden, 'and it starts once the video can play');
-      /* away from the app it waits; back again, it carries on */
-      G.E('Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange"))');
-      ok(!G.E('Film.playing') && G.E('Film.away'), 'leaving the app pauses the film');
-      G.E('Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState');
-      ok(G.E('Film.playing') && !G.E('Film.away'), 'and coming back carries on');
-      /* a video that fails: the live film takes over at the same moment */
-      G.E('filmSeek(12); Film.video.dispatchEvent(new Event("error"))');
-      ok(G.E('Film.mode') === 'live' && G.w.document.querySelector('.overlay.film .f-scene') && !G.w.document.querySelector('.overlay.film video') && G.w.document.querySelector('#f-av-lena').style.visibility === 'visible', 'a video that can’t play hands over to the live film, where it was');
-      G.E('endFilm("close")');
-      G.E('S.settings.mascot = "kiwi"; openFilm({ autoplay: false })');
-      ok(G.w.document.querySelector('.overlay.film video').getAttribute('src') === 'media/film/kiwi.mp4', 'a learner with Kiwi sees Kiwi’s film');
-      G.E('endFilm("close"); S.settings.mascot = "pip"; render()');
-    }
-    { /* first time: the film opens from the welcome screen and flows straight on into setup's first question */
-      const O = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: false } } } });
-      for (let i = 0; i < 100 && !O.w.document.querySelector('.film-card'); i++) await sleep(25);
-      O.w.document.querySelector('.film-card').click();
-      ok(O.E('Film.open') && O.E('Film.setup') && O.w.document.querySelectorAll('.overlay').length === 1 && O.w.document.querySelector('.overlay.film'), 'the film opens over the welcome screen and takes its place');
-      ok([...O.w.document.querySelectorAll('.overlay.film .ov-foot button')].some(b => b.textContent === 'Continue'), 'in onboarding the film’s button says Continue');
-      O.E('filmSeek(49.3)'); for (let i = 0; i < 80 && O.E('Film.open'); i++) await sleep(50);
-      ok(!O.E('Film.open') && O.E('Onb.open') && O.E('Onb.step') === 1 && O.w.document.querySelectorAll('.overlay').length === 1 && /What do you want to learn/.test(O.w.document.querySelector('.overlay.onb').textContent), 'played to the end, it flows into setup’s first question');
-      ok(O.P.S.settings.filmSeen && !O.P.S.settings.onboarded, 'the film is remembered, and setup is still to do');
-      O.E('Onb.step = 0; drawOnb()'); O.w.document.querySelector('.film-card').click(); O.E('filmSeek(20)');
-      [...O.w.document.querySelectorAll('.overlay.film .ov-foot button')].find(b => b.textContent === 'Continue').click();
-      ok(!O.E('Film.open') && O.E('Onb.step') === 1 && O.w.document.querySelectorAll('.overlay.onb').length === 1, 'Continue skips the rest and goes on into setup');
-      console.log('page errors (O):', O.errors.length ? O.errors.slice(0, 5) : 'none'); ok(!O.errors.length, 'no page errors O');
-      O.dom.window.close();
-    }
-    ok(G.w.document.querySelector('.hero .pip [data-s="beak"]') && G.w.document.querySelector('.hero .pip [data-s="crest2"]'), 'Pip is a parrot');
-    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); const rg = e.rig; rg.render(1);  Rig.setHorizon(20); for (let i = 0; i < 40; i++) rg.render(0.05); const hb = Rig.compile(rg.def).byId.head.i; const tilted = rg.frame.chans[hb].r; Rig.setHorizon(90); for (let i = 0; i < 40; i++) rg.render(0.05); const capped = rg.frame.chans[hb].r; Rig.setHorizon(0); for (let i = 0; i < 80; i++) rg.render(0.05); return [tilted, capped, rg.frame.chans[hb].r]; })()');
-      ok(r[0] > 15 && r[0] < 25 && r[1] > 25 && r[1] < 32 && Math.abs(r[2]) < 8, 'the head holds level against a turned screen, within reason: ' + r); }
-    ok(G.E('Rig.validate(PIP).length') === 0, 'Pip rig validates: ' + G.E('Rig.validate(PIP).join("; ")'));
-    for (const m of G.E('PIP_MOODS')){
-      ok(G.E('!!PIP.moods[' + JSON.stringify(m) + ']'), 'the rig has the mood ' + m);
-      const s = G.E('pipSVG(' + JSON.stringify(m) + ')'); ok(s.includes('data-s="wingL"') && !/NaN|undefined/.test(s), 'pip mood ' + m);
-    }
-    { const el = G.E('(() => { const e = pip("oops", 60); document.body.append(e); setPipMood(e, "cheer"); return e.rig.mood; })()'); ok(el === 'cheer', 'a live Pip changes mood ' + el); }
-    { const r = G.E('(() => { pipTaps = 0; const e = pip("happy", 60, { lang: "de" }); document.body.append(e); e.click(); const hop = e.rig.playing("hop"); e.click(); return [hop, e.rig.mood, e.rig.home]; })()');
-      ok(r[0] && r[1] === 'wave' && r[2] === 'happy', 'tapping Pip takes turns: a hop, then a wave ' + JSON.stringify(r)); }
-    { const r = G.E('(() => { const e = pip("sleep", 60, { lang: "de" }); document.body.append(e); e.click(); return e.rig.mood; })()'); ok(r === 'wow', 'a sleeping Pip wakes with a start when tapped: ' + r); }
-    { const r = G.E('(() => { const e = pip("dance", 60, { tap: false, moveFor: 1 }); document.body.append(e); e.rig._frame(0, 0.05); return e.rig.playing("dance"); })()'); await sleep(40);   // one frame first: the rig's clock starts at 0, and a stop stamped at 0 reads as "not stopped"
-      ok(r && !G.E('[...document.querySelectorAll(".pip")].pop().rig.playing("dance")'), 'moveFor ends a looping move'); }
-    // a move stopped before the rig's first frame (clock at 0) must still stop
-    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); e.rig.play("dance", { loop: true }); e.rig.stop("dance"); e.rig._frame(0, 0.05); return e.rig.playing("dance"); })()');
-      ok(r === false, 'rig: a move stopped before the first frame stops'); }
-    // a mood's looping clip ends with the mood: after the hello wave the bird rests, its wing still, not waving on
-    { const r = G.E('(() => { const e = pip("happy", 60, { tap: false }); document.body.append(e); const R = e.rig, wr = R.def.bones.findIndex(b => b.id === "wingR");' +
-        ' R.set("wave"); const a = R.playing("wave"); let flap = 0; for (let i = 0; i < 20; i++){ R._frame(0, 0.05); flap = Math.max(flap, Math.abs(R.frame.chans[wr].r)); }' +
-        ' R.set("dance"); const b = [R.playing("wave"), R.playing("dance")]; R.set("happy"); const c = R.playing("dance");' +
-        ' let rest = 0; for (let i = 0; i < 40; i++){ R._frame(0, 0.05); if (i > 14) rest = Math.max(rest, Math.abs(R.frame.chans[wr].r)); } return [a, b, c, flap, rest]; })()');
-      ok(r[0] === true && r[1][0] === false && r[1][1] === true && r[2] === false, 'a mood’s looping clip ends when the mood changes ' + JSON.stringify(r));
-      ok(r[3] > 20 && r[4] < 3, 'the far wing waves in the wave and hangs still after it (' + r[3].toFixed(1) + '° then ' + r[4].toFixed(1) + '°)'); }
-    if (G.E('pipMoodNow()') === 'happy'){ G.E('UI.tab = "learn"; UI.animate = true; render()'); await sleep(400); ok(G.E('document.querySelector(".hero .pip").rig.mood') === 'wave', 'Pip waves hello on Learn'); }
-    console.log('page errors (G):', G.errors.length ? G.errors.slice(0, 5) : 'none'); ok(!G.errors.length, 'no page errors G');
-    G.dom.window.close();
-  }
-  /* ---------- 9b. your bird: the other birds' rigs, the picker in Me, loading a picked bird, unknown birds ---------- */
-  {
-    const B = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    ok(B.P.S.settings.mascot === 'pip' && B.E('mascot().name') === 'Pip', 'Pip is the bird by default');
-    ok(B.E('Object.keys(Bird.birds).join()') === 'pip', 'only Pip’s part sheet loads at first: ' + B.E('Object.keys(Bird.birds).join()'));
-    B.E('UI.tab = "me"; render()');
-    const card = B.w.document.querySelector('.bird-card');
-    ok(card && card.textContent.includes('Pip is a parrot') && card.querySelector('.pip[data-bird="pip"]'), 'Me shows your bird');
-    [...card.querySelectorAll('button')].find(b => b.textContent === 'Choose your bird').click();
-    const opts = () => [...B.w.document.querySelectorAll('.sheet .bird-opt')];
-    ok(opts().length === 5 && opts()[0].getAttribute('aria-checked') === 'true' && !opts()[0].disabled, 'the picker lists five birds, Pip chosen');
-    for (let i = 0; i < 100 && opts().some(o => o.disabled); i++) await sleep(25);
-    ok(opts().every(o => !o.disabled && o.querySelector('.pip')), 'every bird loads in the picker');
-    ok(B.E('Object.keys(MASCOTS).every(id => Bird.birds[id] && Rig.validate(Bird.birds[id]).length === 0)'), 'every bird’s rig validates');
-    for (const id of ['kiwi', 'mango', 'kakadu', 'rojo']){
-      // a wing's drawing follows its angle, so one on its way up or down is never the folded wing rotated into a blade
-      ok(B.E('Bird.birds.' + id + '.swaps.map(w => w.slot).sort().join()') === 'wingL,wingR', id + ': both wings swap their drawing by angle');
-      const r = B.E('(() => { const e = pip("happy", 60, { tap: false, def: Bird.birds.' + id + ' }); document.body.append(e); const R = e.rig, wr = R.def.bones.findIndex(b => b.id === "wingR");' +
-        ' R.set("wave"); for (let i = 0; i < 12; i++) R._frame(0, 0.05); R.set("happy"); let rest = 0; for (let i = 0; i < 40; i++){ R._frame(0, 0.05); if (i > 14) rest = Math.max(rest, Math.abs(R.frame.chans[wr].r)); } e.remove(); return rest; })()');
-      ok(r < 3, id + ': its wing hangs still after the hello wave (' + r.toFixed(1) + '°)');
-    }
-    ok(B.E('Object.keys(MASCOTS).every(id => PIP_MOODS.every(m => !/NaN|undefined/.test(pipSVG(m, 72, null, Bird.birds[id]))))'), 'every bird draws every mood');
-    opts().find(o => o.dataset.bird === 'kiwi').click();
-    ok(opts().find(o => o.dataset.bird === 'kiwi').getAttribute('aria-checked') === 'true' && B.P.S.settings.mascot === 'pip', 'tapping a bird picks it, not saved yet');
-    const ts0 = B.P.S.settings.ts;
-    [...B.w.document.querySelectorAll('.sheet-actions button')].find(b => b.textContent === 'Save').click(); await sleep(250);
-    ok(B.P.S.settings.mascot === 'kiwi' && B.P.S.settings.ts >= ts0, 'Save keeps Kiwi');
-    ok(B.w.document.querySelector('.bird-card .pip[data-bird="kiwi"] .rig-kiwi') && B.w.document.querySelector('.profile .pip[data-bird="kiwi"]'), 'Me now shows Kiwi');
-    ok(B.w.document.querySelector('#toast').textContent.includes('Kiwi'), 'a toast says Kiwi is learning with you');
-    ok(B.E('avatar("pip", 40).querySelector(".rig-kiwi") && avatar("pip", 40, null, true).querySelector(".rig-pip")'), 'cast avatars show your bird; a friend’s Pip picture stays Pip');
-    ok(B.E('cast("pip").name') === 'Kiwi' && B.E('cast("pip").pitch') === B.E('MASCOTS.kiwi.pitch') && B.E('cast("lena").name') === 'Lena', 'Kiwi speaks for Pip, in its own voice');
-    ok(B.E('(() => { Object.assign(Talk, { who: "pip", lang: "de", level: "A1", scen: { prompt: "x" } }); return talkInstructions(); })()').includes('Your name is Kiwi. You are a cheerful, curious budgie'), 'Talk’s persona is your bird');
-    B.E('openFilm({ autoplay: false, live: true }); filmSeek(6)');
-    ok(B.w.document.querySelector('.film-cap').textContent === 'Meet Kiwi, a budgie who loves to repeat after you.' && B.w.document.querySelector('#f-bi-kiwi .rig-kiwi'), 'the film stars your bird: ' + B.w.document.querySelector('.film-cap').textContent);
-    B.E('endFilm(false)'); await sleep(50);
-    console.log('page errors (B2):', B.errors.length ? B.errors.slice(0, 5) : 'none'); ok(!B.errors.length, 'no page errors B2');
-    B.dom.window.close();
-    // a learner who picked Kakadu sees Kakadu from the first screen
-    const K = await makeDom({ seed: { 'parlance.v2': { v: 6, settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0', mascot: 'kakadu' } } } });
-    for (let i = 0; i < 100 && !K.w.document.querySelector('.hero .pip'); i++) await sleep(25);
-    ok(K.w.document.querySelector('.hero .pip[data-bird="kakadu"] [data-s="crest2"]') && K.E('Object.keys(Bird.birds).sort().join()') === 'kakadu,pip', 'a picked bird loads before the first screen');
-    console.log('page errors (K):', K.errors.length ? K.errors.slice(0, 5) : 'none'); ok(!K.errors.length, 'no page errors K');
-    K.dom.window.close();
-    // a bird from a newer version is kept, and drawn as Pip
-    const U = await makeDom({ seed: { 'parlance.v2': { v: 6, settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', mascot: 'phoenix' } } } });
-    ok(U.P.S.settings.mascot === 'phoenix' && U.E('mascotId()') === 'pip' && U.w.document.querySelector('.hero .pip[data-bird="pip"]'), 'an unknown bird is kept and drawn as Pip');
-    ok(U.E('mergeCore({ settings: { mascot: "phoenix", ts: 2 } }, { settings: { mascot: "pip", ts: 1 } }).settings.mascot') === 'phoenix', 'merges keep a bird this version doesn’t know');
-    console.log('page errors (U):', U.errors.length ? U.errors.slice(0, 5) : 'none'); ok(!U.errors.length, 'no page errors U');
-    U.dom.window.close();
-  }
-  /* ---------- 10. theme song: home loop, film score, settings, fallbacks ---------- */
-  {
-    const M = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    const D = M.w.document, E = M.E;
-    for (const src of E('MEDIA.song.sources.map(x => x.src)')) ok(fs.existsSync(path.join(ROOT, src)), 'song file is in the app folder: ' + src);
-    ok(E('songSrc()') === E('MEDIA.song.sources[0].src'), 'falls back to the first source when the browser won\'t say');
-    ok(M.P.S.settings.homeMusic === true && E('Song.mode') === 'off', 'home music is on by default and silent until the first tap');
-    ok(D.querySelector('.top .music-btn.on'), 'music button on Home');
-    D.body.dispatchEvent(new M.w.Event('pointerdown', { bubbles: true })); await sleep(700);
-    ok(E('Song.unlocked') && E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop'), 'first tap starts the looping song on Learn');
-    ok(Math.abs(E('Song.vol') - E('homeVol()')) < 1e-9 && E('homeVol()') < 0.5, 'plays softly ' + E('homeVol()'));
-    { /* a spoken word starts inside the tap, with the song turned down (not off); a voice that won't start gets one retry
-         with the language's standard voice, then a one-time hint */
-      let mode = 'ok'; const said = [];
-      const synth = { speaking: false, pending: false, paused: false, resumed: 0, getVoices: () => [], resume(){ this.resumed++; this.paused = false; }, cancel(){},
-        speak(u){ said.push({ text: u.text, voice: u.voice ? u.voice.name : '', lang: u.lang, playing: !E('Song.el.paused'), duck: E('Song.duck') });
-          const plain = !u.voice && u.lang.length === 2;   // asking for just the language, like "de"
-          if (mode === 'ok' || (mode === 'standard' && !u.voice) || (mode === 'nolang' && plain)) setTimeout(() => { u.onstart && u.onstart(); setTimeout(() => u.onend && u.onend(), 20); }, 10);
-          else if (mode === 'nolang' || mode === 'refused') setTimeout(() => u.onerror && u.onerror({ error: 'language-unavailable' }), 5); } };
-      M.w.speechSynthesis = synth; M.w.SpeechSynthesisUtterance = function(t){ this.text = t; };
-      E('Voice.list = [{ name: "Anna (Premium)", lang: "de-DE", voiceURI: "anna" }]; Voice.wait = 120; Voice.hinted = false');
-      const p1 = E('speak("Hallo", "de")');
-      ok(said.length === 1 && said[0].text === 'Hallo' && said[0].voice === 'Anna (Premium)' && said[0].playing && said[0].duck === E('MEDIA.song.duck'), 'a spoken word starts at once, inside the tap, with the song turned down but still playing ' + JSON.stringify(said));
-      ok(await p1 === true, 'and it reports that it spoke'); await sleep(50);
-      ok(E('Song.duck') === 1 && E('Song.mode') === 'home' && !E('Song.el.paused'), 'then the song comes back up');
-      mode = 'standard'; said.length = 0;
-      ok(await E('speak("Danke", "de")') === true && said.length === 2 && said[0].voice === 'Anna (Premium)' && said[1].voice === '', 'a voice that won’t start gets one more try with the standard voice ' + JSON.stringify(said));
-      ok(!E('Voice.hinted'), 'no hint when the retry works');
-      mode = 'none'; said.length = 0;
-      ok(await E('speak("Bitte", "de")') === false && said.length === 2 && E('Voice.hinted') && D.querySelector('#toast').textContent.includes('silent mode'), 'when nothing plays, a hint says what to check');
-      E('Voice.hinted = false'); said.length = 0;
-      const first = E('speak("Eins", "de")'); mode = 'ok'; const second = E('speak("Zwei", "de")');
-      ok(await first === null && await second === true && !E('Voice.hinted'), 'a word cut off by the next tap isn’t a failure');
-      // a phone without the exact voice: the engine refuses it, and the plain language plays straight away
-      mode = 'nolang'; said.length = 0; E('Voice.list = []; Voice.hinted = false');
-      const t0 = Date.now();
-      ok(await E('speak("Morgen", "de")') === true && said.length === 2 && said[0].lang === 'de-DE' && said[1].lang === 'de' && Date.now() - t0 < 100 && !E('Voice.hinted'),
-        'when the phone refuses the exact voice, the plain language plays right away ' + JSON.stringify(said));
-      mode = 'refused'; said.length = 0;
-      ok(await E('speak("Abend", "de")') === false && E('Voice.lastError') === 'language-unavailable' && D.querySelector('#toast').textContent.includes('no German voice'), 'and if it has no voice at all, the hint says so: ' + D.querySelector('#toast').textContent);
-      ok(await E('speakTest("de")') === 'language-unavailable' && E('audioResultText("language-unavailable", "de")').includes('no German voice'), 'Me → Sound’s voice test gives the same reason');
-      mode = 'ok'; ok(await E('speakTest("de")') === 'ok', 'and says when sound works');
-      E('Voice.list = [{ name: "Anna (Premium)", lang: "de-DE", voiceURI: "anna" }]');
-      synth.speaking = true; said.length = 0; const late = E('speak("Gut", "de")');
-      ok(!said.length, 'while a word is still playing, the next one waits a moment after cancelling it (Chrome can drop it otherwise)'); synth.speaking = false;
-      ok(await late === true && said.length === 1 && said[0].text === 'Gut', 'and then plays');
-      synth.paused = true; await E('speak("Tschüss", "de")');
-      ok(synth.resumed === 1 && !synth.paused, 'a voice engine left paused is woken first');
-      E('Film.open = true; Song.mode = "film"; songDuck(true)'); ok(E('Song.duck') === E('MEDIA.song.duck') && E('Song.mode') === 'film', 'under the intro film a voice turns the song down too');
-      E('songDuck(false); Film.open = false; Song.mode = "home"; Voice.list = []'); ok(E('Song.duck') === 1, 'and it comes back up'); await sleep(300);
-    }
-    const tab = name => [...D.querySelectorAll('.tab')].find(b => b.textContent.includes(name)).click();
-    E('Song.el.currentTime = 42'); const plays0 = E('window.__plays');
-    for (const name of ['Stories', 'Review', 'Talk', 'Me']){
-      tab(name); await sleep(400);
-      ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.currentTime') === 42 && E('window.__plays') === plays0, 'the song keeps playing on ' + name + ', from the same spot');
-      ok(D.querySelector('.top .music-btn.on'), 'music button on ' + name);
-    }
-    ok(D.querySelector('#set-homeMusic') && D.querySelector('#music-vol'), 'Me → Sound has the music switch and volume');
-    const mv = D.querySelector('#music-vol'); mv.value = '0.3'; mv.dispatchEvent(new M.w.Event('input')); await sleep(50);
-    ok(E('Song.mode') === 'home' && Math.abs(E('Song.vol') - E('homeVol()')) < 1e-9 && Math.abs(M.P.S.settings.musicVol - 0.3) < 1e-9, 'while it plays, the slider sets its volume');
-    D.querySelector('.top .music-btn').click(); await sleep(800);
-    ok(!M.P.S.settings.homeMusic && E('Song.mode') === 'off' && E('Song.el.paused') && D.querySelector('.top .music-btn:not(.on)'), 'music button turns it off');
-    const mv2 = D.querySelector('#music-vol'); mv2.value = '0.35'; mv2.dispatchEvent(new M.w.Event('input')); await sleep(50);
-    ok(E('Song.mode') === 'preview' && !E('Song.el.paused') && Math.abs(M.P.S.settings.musicVol - 0.35) < 1e-9, 'with music off, moving the slider previews the song');
-    await sleep(2600); ok(E('Song.mode') === 'off' && E('Song.el.paused'), 'preview stops on its own');
-    D.querySelector('.top .music-btn').click(); await sleep(400);
-    ok(M.P.S.settings.homeMusic && E('Song.mode') === 'home' && !E('Song.el.paused'), 'and back on');
-    E('Song.el.currentTime = 50'); tab('Learn'); await sleep(500);
-    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.currentTime') === 50, 'back on Learn, it carries on from the same spot');
-    D.querySelector('.hero .btn-primary').click(); await sleep(800);
-    ok(E('Run.active') && E('Song.mode') === 'off' && E('Song.el.paused'), 'song stops when a lesson starts');
-    E('Run.active = false; closeOverlay(true); render()'); await sleep(500);
-    ok(E('Song.mode') === 'home' && E('Song.el.currentTime') === 50, 'resumes after the lesson, where it paused');
-    E('openFilm({ autoplay: false })'); await sleep(300);
-    ok(E('Song.mode') === 'off', 'home music stops when the film opens');
-    E('filmSeek(10)'); E('filmPlay()'); await sleep(30);
-    ok(E('Song.mode') === 'film' && E('Film.usingSong') && Math.abs(E('Song.el.currentTime') - 10) < 0.05 && !E('Song.el.loop'), 'film plays the song from its playhead');
-    E('filmSeek(20)'); ok(Math.abs(E('Song.el.currentTime') - 20) < 0.05, 'seeking the film moves the song');
-    E('Song.el.currentTime = 24'); await sleep(80); ok(Math.abs(E('Film.t') - 24) < 0.3, 'the film follows the song clock ' + E('Film.t'));
-    const muteBtn = D.querySelector('.f-mute'); muteBtn.click(); await sleep(250); ok(E('Song.el.paused') && E('Film.muted'), 'sound off stops the song'); muteBtn.click(); await sleep(30); ok(!E('Song.el.paused'), 'sound on restarts it');
-    E('filmPause()'); await sleep(300); ok(E('Song.el.paused'), 'pause stops the song');
-    E('endFilm(false)'); await sleep(1000);
-    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop'), 'home music resumes after the film');
-    /* with music on, a film closed while it plays hands its song on: it carries on softly behind the app, from the same spot */
-    E('openFilm({ autoplay: false }); filmSeek(30); filmPlay()'); await sleep(30);
-    const plays1 = E('window.__plays');
-    E('endFilm("cta")');
-    ok(E('Song.mode') === 'home' && !E('Song.el.paused') && E('Song.el.loop') && Math.abs(E('Song.el.currentTime') - 30) < 0.5 && E('Song.gliding'), 'closing the film hands its song on to the app');
-    await sleep(1900);
-    ok(!E('Song.gliding') && Math.abs(E('Song.vol') - E('homeVol()')) < 0.01 && E('window.__plays') === plays1 && !E('Song.el.paused'), 'it settles at the home volume without starting over');
-    E('Song.local = false; Song.el.dispatchEvent(new Event("error"))');
-    ok(E('Song.failed') && E('Song.mode') === 'off', 'a broken song file fails quietly');
-    E('openFilm({ autoplay: false })'); E('filmPlay()');
-    ok(!E('Film.usingSong') && E('Music.nodes.length') > 0, 'the film falls back to its synthesized score'); E('filmPause(); endFilm(false)');
-    ok(E('cleanSettings({ musicVol: 5 }).musicVol') === 1 && E('cleanSettings({ homeMusic: false }).homeMusic') === false && E('cleanSettings({}).homeMusic') === true && E('cleanSettings({}).musicVol') === 0.6, 'music settings are cleaned');
-    console.log('page errors (M):', M.errors.length ? M.errors.slice(0, 5) : 'none'); ok(!M.errors.length, 'no page errors M');
-    M.dom.window.close();
-  }
-  {
-    /* the local-copy path: the song is fetched once, played from a blob, and its volume runs through Web Audio */
-    const N = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
-    const E = N.E;
-    N.w.fetch = async () => new N.w.Response(new Uint8Array([0, 1, 2, 3]));
-    N.w.URL.createObjectURL = () => 'blob:parlance-song';
-    E('Song.fetching = null; songPrefetch()'); await sleep(50);
-    ok(E('Song.url') === 'blob:parlance-song', 'song fetched into a local copy');
-    E('songEl()'); ok(E('Song.local') && E('Song.el.getAttribute("src")') === 'blob:parlance-song', 'element plays the local copy');
-    E('Song.volFixed = true');   // like an iPhone, where an audio element's volume can't be set
-    E('Song.el.dispatchEvent(new Event("canplay"))');
-    ok(E('Song.routed') && N.w.__routed === E('Song.el'), 'on iPhone the volume runs through Web Audio');
-    E('Song.vol = 0.4; songApply(0.1)'); ok(Math.abs(E('Song.gain.gain.value') - 0.4) < 1e-9, 'gain follows the volume');
-    const N2 = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
-    N2.w.fetch = async () => new N2.w.Response(new Uint8Array([0])); N2.w.URL.createObjectURL = () => 'blob:refused';
-    N2.E('Song.fetching = null; songPrefetch()'); await sleep(50); N2.E('songEl(); Song.el.dispatchEvent(new Event("error"))');
-    ok(!N2.E('Song.failed') && !N2.E('Song.local') && /media\/abc-adventure\.mp4$/.test(N2.E('Song.el.getAttribute("src")')), 'if the local copy is refused, it plays the file directly');
-    // Android and desktop: the element's own volume works, so the song stays out of Web Audio (where it could drown the voice)
-    const N3 = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
-    N3.w.fetch = async () => new N3.w.Response(new Uint8Array([0, 1])); N3.w.URL.createObjectURL = () => 'blob:parlance-song';
-    N3.E('Song.fetching = null; songPrefetch()'); await sleep(50); N3.E('songEl(); Song.el.dispatchEvent(new Event("canplay"))');
-    ok(!N3.E('songVolumeFixed()') && !N3.E('Song.routed') && !N3.w.__routed, 'where the element sets its own volume, the song stays out of Web Audio');
-    N3.E('Song.vol = 0.4; Song.duck = 0.25; songApply(0.1)'); ok(Math.abs(N3.E('Song.el.volume') - 0.1) < 1e-9, 'and its volume (turned down under a voice) is set on the element');
-    N3.dom.window.close();
-    ok(!N.errors.length && !N2.errors.length, 'no page errors N ' + JSON.stringify(N.errors.concat(N2.errors).slice(0, 3)));
-    N.dom.window.close(); N2.dom.window.close();
-  }
-  /* ---------- 10b. recorded voices: what gets recorded, playing a clip, and the device voice for everything else ---------- */
-  {
-    const R = await makeDom({ node: true, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    const E = R.E, P = R.P, W = R.w;
-    const lines = P.voiceLines(), keyOf = (lang, who, t) => lang + '|' + who + '|' + P.recKey(t), have = new Set(lines.map(l => keyOf(l[0], l[1], l[2])));
-    ok(have.size === lines.length && lines.every(l => l[2] && !l[2].includes('___')), 'each recorded line is there once, with no blanks in it');
-    const miss = [], need = (lang, who, t) => { if (!have.has(keyOf(lang, who, t))) miss.push(lang + ' ' + who + ': ' + t); };
-    for (const lang of LANG_IDS){
-      for (const u of P.COURSE[lang].units) for (const l of u.lessons){
-        for (const x of [...l.vocab, ...l.sentences]) for (const t of [x.t, ...x.alt]){ need(lang, 'narrator', t); W.tileTokens(t).forEach(w => need(lang, 'narrator', w)); }
-        l.blanks.forEach(b => need(lang, 'narrator', W.blankSaid(b))); l.tip.examples.forEach(x => need(lang, 'narrator', x.t));
-      }
-      for (const st of P.STORIES) if (st.lang === lang) for (const it of st.items) if (it.who){ need(lang, it.who, it.t); W.tileTokens(it.t).forEach(w => need(lang, 'narrator', w)); }
-      for (const id of Object.keys(E('MASCOTS'))) [...E('Object.values(PIP_SAYS.' + lang + ').flat()'), E('birdHello("' + id + '", "' + lang + '")')].forEach(t => need(lang, id, t));   // every bird says the same lines, and its hello
-      need(lang, 'narrator', E('LANGS.' + lang + '.test'));
-      const packs = new Set(lines.filter(l => l[0] === lang).map(l => l[3])), unitPacks = P.COURSE[lang].units.map(u => u.lessons[0].id);
-      ok([...packs].every(p => p === lang + '-common' || p === lang + '-stories' || unitPacks.includes(p)) && lines.find(l => l[0] === lang)[3] === lang + '-common', lang + ' lines sit in common, unit and story packs');
-      const voice = E('MEDIA.voice.' + lang), speakers = new Set(lines.filter(l => l[0] === lang).map(l => l[1]));
-      ok([...speakers].every(w => voice[w] && voice[w].startsWith(lang + '-')) && Object.values(voice).every(v => /^[a-z]{2}-[A-Z]{2}-/.test(v)), lang + ' every speaker has a ' + lang + ' voice: ' + [...speakers].join(', '));
-    }
-    ok(!miss.length, 'every line the course can say is recorded ' + JSON.stringify(miss.slice(0, 4)));
-    ok(E('recKey("  Wie geht’s?  ")') === 'wie geht\'s?' && E('recKey("Guten  Morgen")') === E('recKey("guten morgen")'), 'lines match whatever their case, spacing and apostrophes');
-    ok(E('cleanSettings({}).natural') === true && E('cleanSettings({ natural: false }).natural') === false, 'natural voices are on by default');
-    // a fake index and packs
-    const pack = Uint8Array.from({ length: 40 }, (_, i) => i);
-    const idx = { v: 1, lang: 'de', packs: ['de-common.mp3', 'de-1-1.mp3', 'de-stories.mp3'], voices: {
-      narrator: { name: 'n', rate: 1, lines: { [P.recKey('Guten Morgen')]: [1, 5, 10], [P.recKey(E('LANGS.de.test'))]: [0, 0, 4], [P.recKey('Kaputt')]: [1, 30, 99], [P.recKey('Super!')]: [0, 4, 6] } },
-      pip: { name: 'p', rate: 1, lines: { [P.recKey('Super!')]: [0, 20, 6] } },
-      lena: { name: 'l', rate: 1, lines: { [P.recKey('Guten Morgen')]: [1, 15, 10], [P.recKey('Einen Kaffee, bitte.')]: [2, 0, 8] } } } };
-    const fetched = []; W.fetch = async url => { fetched.push(url); if (url === 'media/voice/de.json') return new W.Response(JSON.stringify(idx)); if (/^media\/voice\/de-[\w-]+\.mp3$/.test(url)) return new W.Response(pack); return new W.Response('', { status: 404 }); };
-    const blobs = []; W.URL.createObjectURL = b => { blobs.push(b); return 'blob:clip' + blobs.length; }; W.URL.revokeObjectURL = () => {};
-    E('delete Rec.idx.de; delete Rec.loading.de'); await E('recIndex("de")');   // the index main.js loads at start, now with the fake fetch
-    E('window.__dev = 0; const _sd = speakDevice; speakDevice = function(){ window.__dev++; return _sd.apply(this, arguments); }');
-    const bytesOf = async b => [...new Uint8Array(await b.arrayBuffer())];
-    const played = async (call, expect) => {   // runs a speak() call, checks the clip's bytes, then ends it
-      const before = blobs.length; const pr = E(call); await sleep(40);
-      const got = blobs.length > before ? await bytesOf(blobs[blobs.length - 1]) : null;
-      ok(got && JSON.stringify(got) === JSON.stringify([...pack.slice(expect[0], expect[0] + expect[1])]) && E('Rec.el.getAttribute("src")') === 'blob:clip' + blobs.length && !E('Rec.el.paused'), call + ' plays its clip ' + JSON.stringify(got));
-      E('Rec.el.dispatchEvent(new Event("ended"))'); return pr;
-    };
-    ok(await played('speak("Guten Morgen", "de")', [5, 10]) === true, 'a recorded line resolves once it has played');
-    ok(fetched.includes('media/voice/de.json') && fetched.filter(u => u === 'media/voice/de-1-1.mp3').length === 1, 'the index and the pack are fetched once');
-    await played('speak("guten  morgen", "de", false, CAST.lena)', [15, 10]);
-    await played('speak("Guten Morgen", "de", false, CAST.weber)', [5, 10]);   // no recording of hers: the narrator's
-    E('S.settings.speed = "relaxed"'); await played('speak("Guten Morgen", "de")', [5, 10]); ok(E('Rec.el.playbackRate') === 0.78, 'relaxed speed plays it slower');
-    E('S.settings.speed = "normal"'); await played('speak("Guten Morgen", "de", true)', [5, 10]); ok(E('Rec.el.playbackRate') === 0.7 && E('Rec.el.preservesPitch') === true, 'the slow button slows it without lowering it');
-    ok(E('__dev') === 0, 'none of that used the device voice');
-    // Relaxed has to be heard (follow-ups): a clip at 0.78 against 1, the device voice slower in step, a rate Chrome reset put back, and the Web Audio fallback slowed too
-    E('S.settings.speed = "normal"'); await played('speak("Guten Morgen", "de")', [5, 10]); ok(E('Rec.el.playbackRate') === 1, 'follow-ups: normal speed plays a clip at 1');
-    { const src = fs.readFileSync(path.join(ROOT, 'js', 'core', 'audio.js'), 'utf8'), m = /speed === 'relaxed' \? ([\d.]+) : ([\d.]+)\)\) \* \(\(vo/.exec(src);
-      ok(m && +m[2] === 0.96 && +m[1] / +m[2] <= 0.78, 'follow-ups: the device voice is slower on Relaxed in step with the clips: ' + (m && m[1] + ' vs ' + m[2])); }
-    E('S.settings.speed = "relaxed"');
-    { const pr = E('speak("Guten Morgen", "de")'); await sleep(40);
-      E('Rec.el.playbackRate = 1; Rec.el.dispatchEvent(new Event("playing"))');
-      ok(E('Rec.el.playbackRate') === 0.78, 'follow-ups: a rate Chrome reset when the source loaded is put back when it starts playing');
-      E('Rec.el.dispatchEvent(new Event("ended"))'); await pr; }
-    { const run = async rate => E('(async () => { const old = SFX.ctx, src = { connect(){}, start(){}, stop(){}, playbackRate: { value: 1 }, detune: { value: 0 } }; window.__bsrc = src;'
-        + ' SFX.ctx = { state: "running", destination: {}, decodeAudioData: (b, yes) => { yes({ duration: 1 }); }, createBufferSource: () => src };'
-        + ' const pr = recBuffer(new ArrayBuffer(4), ' + rate + ', Rec.gen); await new Promise(r => setTimeout(r, 20)); if (src.onended) src.onended(); const out = await pr; SFX.ctx = old; return out; })()');
-      ok(await run(0.78) === true && Math.abs(E('__bsrc.playbackRate.value') - 0.9) < 1e-6 && E('__bsrc.detune.value') === 0, 'follow-ups: the Web Audio fallback plays Relaxed at a milder 0.9 (detune stays 0: it would cancel the slowdown)');
-      ok(await run(0.7) === null && await run(1) === true && E('__bsrc.playbackRate.value') === 1, 'follow-ups: the Web Audio fallback leaves slow to the device voice and normal at full speed'); }
-    E('S.settings.speed = "normal"');
-    let n = blobs.length;
-    ok(await E('speak("Etwas ganz Neues", "de")') === false && E('__dev') === 1 && blobs.length === n, 'a line with no recording uses the device voice');
-    ok(await E('speak("Kaputt", "de")') === false && E('__dev') === 2, 'a clip past the end of its pack uses the device voice');
-    E('S.settings.natural = false'); ok(await E('speak("Guten Morgen", "de")') === false && E('__dev') === 3 && blobs.length === n, 'with natural voices off, the device voice speaks'); E('S.settings.natural = true');
-    // one voice at a time: a new line or closing the screen stops the one playing
-    const first = E('speak("Guten Morgen", "de")'); await sleep(40); const second = E('speak("Guten Morgen", "de", false, CAST.lena)'); await sleep(40);
-    ok(await first === null && E('Rec.el.getAttribute("src")') === 'blob:clip' + blobs.length, 'a new line takes over from the one playing');
-    E('closeOverlay(true)'); ok(await second === null && E('Rec.el.paused'), 'closing the screen stops the voice');
-    const raced = [E('speak("Guten Morgen", "de")'), E('speak("Guten Morgen", "de", false, CAST.lena)')]; await sleep(40);
-    ok(await raced[0] === null && E('__dev') === 3, 'a line still loading gives way to the next'); E('Rec.el.dispatchEvent(new Event("ended"))'); await raced[1];
-    // the packs a story needs are fetched when it opens; Me → Test voice plays the recording
-    E('recWarm("de", ["Einen Kaffee, bitte."])'); await sleep(30); ok(fetched.includes('media/voice/de-stories.mp3'), 'opening a story fetches its pack');
-    const t = E('speakTest("de")'); await sleep(40); E('Rec.el.dispatchEvent(new Event("ended"))'); ok(await t === 'recorded', 'Test voice plays the recorded voice');
-    // when the element can't play: the device voice, or Web Audio for a local copy it refuses
-    const MP = W.HTMLMediaElement.prototype, play = MP.play;
-    MP.play = function(){ return Promise.reject(Object.assign(new Error('needs a tap'), { name: 'NotAllowedError' })); };
-    ok(await E('speak("Guten Morgen", "de")') === false && E('__dev') === 4 && !E('Rec.done'), 'if the browser won’t play it, the device voice speaks'); MP.play = play;
-    const refused = E('speak("Guten Morgen", "de")'); await sleep(40); E('Rec.el.dispatchEvent(new Event("error"))');
-    ok(await refused === false && E('Rec.noBlob') && E('__dev') === 5, 'a refused local copy goes to Web Audio, and without it to the device voice'); E('Rec.noBlob = false');
-    // the first tap unlocks the voice element silently; an index that isn't there means the device voice
-    R.w.document.body.dispatchEvent(new W.Event('pointerdown', { bubbles: true })); await sleep(30);
-    ok(E('Rec.unlocked') && E('Rec.el.paused') && !E('Rec.el.muted'), 'the first tap unlocks the voice element and leaves it ready');
-    E('delete Rec.idx.es; delete Rec.loading.es'); ok(await E('speak("Hola", "es")') === false && E('__dev') === 6, 'before its index loads, a language speaks with the device voice at once');
-    await sleep(30); ok(E('Rec.idx.es') === null && await E('speak("Hola", "es")') === false && E('__dev') === 7, 'and without a Spanish index, it stays with the device voice');
-    // the birds: the learner's bird speaks in its own recorded voice; one not recorded yet uses the device voice at its pitch
-    ok(E('recWho(cast("pip"))') === 'pip' && E('recWho(CAST.pip)') === 'pip' && E('recWho(MASCOTS.kiwi)') === 'kiwi' && E('recWho(Object.assign({ id: "rojo" }, MASCOTS.rojo))') === 'rojo' && E('recWho(CAST.lena)') === 'lena' && E('recWho()') === 'narrator', 'each bird’s voice is its own');
-    await played('speak("Super!", "de", false, cast("pip"))', [20, 6]);
-    ok(await E('speak("Super!", "de", false, MASCOTS.kiwi)') === false && E('__dev') === 8, 'a bird with no recordings yet uses the device voice, not the narrator’s recording');
-    E('Rec.idx.de.voices.kiwi = { name: "k", rate: 1, lines: { "super!": [0, 30, 5] } }'); await played('speak("Super!", "de", false, MASCOTS.kiwi)', [30, 5]);
-    // Me → Sound
-    [...R.w.document.querySelectorAll('.tab')].find(b => b.textContent.includes('Me')).click(); await sleep(400);
-    ok(R.w.document.querySelector('#set-natural') && R.w.document.querySelector('label[for="voice-sel"]').textContent === 'German device voice', 'Me → Sound has the natural voices switch and the device voice');
-    ok(!R.errors.length, 'no page errors R ' + JSON.stringify(R.errors.slice(0, 3)));
-    R.dom.window.close();
-    // the recordings in the repo, if any: every pack is there and every clip is inside its pack and starts on an mp3 frame
-    for (const lang of LANG_IDS){
-      const f = path.join(ROOT, 'media', 'voice', lang + '.json'); if (!fs.existsSync(f)) continue;
-      const ix = JSON.parse(fs.readFileSync(f, 'utf8')), packs = ix.packs.map(p => fs.existsSync(path.join(ROOT, 'media', 'voice', p)) ? fs.readFileSync(path.join(ROOT, 'media', 'voice', p)) : null);
-      ok(packs.every(Boolean), lang + ' every pack in the index is in media/voice');
-      let bad = 0, clips = 0; for (const v of Object.values(ix.voices)) for (const [p, s, len] of Object.values(v.lines)){ clips++; const b = packs[p]; if (!b || s + len > b.length || b[s] !== 0xFF || (b[s + 1] & 0xE0) !== 0xE0) bad++; }
-      ok(!bad, lang + ' every clip sits inside its pack on an mp3 frame (' + bad + ' bad of ' + clips + ')');
-      const covered = lines.filter(l => l[0] === lang && ((ix.voices[l[1]] || {}).lines || {})[P.recKey(l[2])]).length, all = lines.filter(l => l[0] === lang).length;
-      console.log('recorded voices ' + lang + ': ' + covered + ' of ' + all + ' lines');
-    }
-    // recording must never cost anything: the script's monthly cap stays under Google's free million, and no month went past it
-    const cap = +((fs.readFileSync(path.join(ROOT, 'dev', 'voices.js'), 'utf8').match(/MONTH_CAP = (\d+)/) || [])[1]);
-    ok(cap > 0 && cap <= 900000, 'dev/voices.js stops each month at ' + cap + ' characters, under the free 1,000,000');
-    const usageFile = path.join(ROOT, 'dev', 'voice-usage.json');
-    if (fs.existsSync(usageFile)){ const u = JSON.parse(fs.readFileSync(usageFile, 'utf8')); ok(u.months && Object.entries(u.months).every(([m, n]) => /^\d{4}-\d{2}$/.test(m) && n >= 0 && n <= cap), 'every month of recording stayed under the cap ' + JSON.stringify(u.months)); }
-  }
-  /* ---------- 11. the web version: accounts and the database through Supabase (fake server) ---------- */
-  {
-    const store = new Map([['content/config', { kind: 'config', latest: '99.0.0' }]]);
-    const sb = fakeSupabase(store, { google: true });
-    // signed out: live content still arrives, progress stays in this browser, the tutor stays Claude-only
-    const W1 = await makeDom({ web: sb, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    for (let i = 0; i < 60 && !W1.w.document.getElementById('update-banner'); i++) await sleep(25);
-    ok(W1.E('Web.on') && W1.E('Remote.ready') && W1.E('Remote.status') === 'local', 'web version runs signed out: ' + W1.E('Remote.status'));
-    ok(W1.w.document.getElementById('update-banner'), 'live content reaches signed-out visitors');
-    ok(!W1.E('aiOn()'), 'the tutor stays Claude-only on the web');
-    // the web version points at Claude, and can hand a scene or a lesson to Claude, ChatGPT or Gemini
-    for (const tab of ['talk', 'learn', 'me']){
-      W1.E('UI.tab=' + JSON.stringify(tab) + '; render()');
-      const app = W1.w.document.querySelector('#app');
-      ok([...app.querySelectorAll('a')].some(a => a.href === 'https://claude.ai/artifact/8ZNHqMUCms2THTSfDkTp72' && a.target === '_blank'), 'the ' + tab + ' tab links to Parlance in Claude on the web');
-    }
-    W1.E('UI.tab="talk"; render()');
-    { const card = () => W1.w.document.querySelector('#app .convo-card'), btn = () => card() && card().querySelector('button');
-      ok(!!card() && card().textContent.includes('Practice without the tutor') && btn().textContent.trim() === 'Go to Stories', 'conversation entry: web Talk offers practice without the tutor (no story read: Go to Stories)');
-      btn().click(); ok(W1.E('UI.tab') === 'stories', 'conversation entry: Go to Stories opens Stories');
-      W1.P.S.langs.de.stories['de-s1'] = { at: '2026-10-11', score: 1, times: 1 }; W1.E('UI.tab="talk"; render()');
-      ok(btn().textContent.trim() === 'Practice conversations' && card().textContent.includes('no tutor needed'), 'conversation entry: web Talk starts the practice once a story is read');
-      delete W1.P.S.langs.de.stories['de-s1']; W1.E('UI.tab="talk"; render()'); }
-    W1.w.document.querySelector('.scen').click();
-    { const links = [...W1.w.document.querySelectorAll('.sheet .ai-picker a')].map(a => a.href);
-      ok(links.length === 3 && links[0].startsWith('https://claude.ai/new?q=') && links[1].startsWith('https://chatgpt.com/?q=') && links[2] === 'https://gemini.google.com/app', 'a Talk scene opens in Claude, ChatGPT or Gemini: ' + links.join(' ')); 
-      ok(decodeURIComponent(links[0].split('?q=')[1]).includes('German') && decodeURIComponent(links[0].split('?q=')[1]).includes('barista'), 'the scene prompt carries the language and the role'); }
-    [...W1.w.document.querySelectorAll('.sheet button')].find(b => b.textContent === 'Close').click(); await sleep(200);
-    W1.E('UI.tab="learn"; render()');
-    ok(W1.w.document.querySelectorAll('.gen .ai-picker a').length === 3, 'lessons on demand can be handed to a chat app on the web');
-    W1.E('UI.tab="me"; render()');
-    ok([...W1.w.document.querySelectorAll('#app p')].some(p => p.textContent.includes('practice any Talk scene in Claude, ChatGPT or Gemini')) && [...W1.w.document.querySelectorAll('#app button')].some(b => b.textContent.trim() === 'Go to Talk'), 'Me on the web points to Talk scenes in chat apps');
-    ok([...W1.w.document.querySelectorAll('#app .setrow')].some(r => r.textContent.includes('Tutor grading') && r.textContent.includes('Needs Parlance in Claude. On the web version, Parlance checks your typed answers on its own.')), 'on the web, tutor grading says it needs Parlance in Claude');
-    [...W1.w.document.querySelectorAll('#app button')].find(b => b.textContent.trim() === 'Go to Talk').click();
-    ok(W1.E('UI.tab') === 'talk', 'Go to Talk opens Talk');
-    W1.E('UI.tab="me"; render()');
-    W1.P.S.langs.de.done['de-1-1'] = { at: '2026-10-11', acc: 1, times: 1 }; W1.E('touch("de")');
-    W1.E('UI.tab="me"; render()');
-    ok(W1.w.document.querySelector('#sync-status').textContent.includes('Sign in to sync'), 'web sync copy when signed out');
-    { const av = W1.w.document.querySelector('.profile .avatar'), link = [...W1.w.document.querySelectorAll('.profile button')].find(b => b.textContent === 'Sign in');
-      ok(av && av.querySelector('svg') && !av.textContent.trim() && link, 'signed out with no name: a person in the avatar, not a letter, and a way to sign in'); }
-    // email sign-in is off for now (WEB.email): the sheet offers Google only
-    W1.w.document.querySelector('.web-acct button').click(); await sleep(40);
-    { const s0 = W1.w.document.querySelector('.sheet'), shown = el => !el.closest('[hidden]'), bs = [...s0.querySelectorAll('button')], g = bs.find(b => b.textContent === 'Continue with Google');
-      ok(g && shown(g) && g.classList.contains('btn-primary') && [...s0.querySelectorAll('input')].every(i => !shown(i)) && !bs.some(b => shown(b) && /^(Sign in|Create account|New here\? Create an account|Forgot your password\?)$/.test(b.textContent)) && !shown(s0.querySelector('.web-or')), 'with email off, sign-in is Google only');
-      bs.find(b => b.textContent === 'Not now').click(); await sleep(200); }
-    ok(!W1.w.document.querySelector('.sheet'), 'sheet closed');
-    // the email code stays, behind the switch
-    W1.E('WEB.email = true');
-    W1.w.document.querySelector('.web-acct button').click(); await sleep(40);
-    const sh = W1.w.document.querySelector('.sheet'), btn = t => [...sh.querySelectorAll('button')].find(b => b.textContent === t), [nameIn, emailIn, passIn] = sh.querySelectorAll('input');
-    ok(btn('Continue with Google') && !btn('Continue with Google').hidden, 'Google button shows when the project has it on');
-    ok(btn('Continue with Google').classList.contains('btn-primary') && btn('Sign in').classList.contains('btn-quiet') && sh.querySelector('.web-or').textContent === 'or use email', 'Google leads when it is on; email comes second');
-    emailIn.value = 'ana@example.com'; passIn.value = 'wrong password'; btn('Sign in').click(); await sleep(40);
-    ok(sh.querySelector('.web-msg').textContent.includes('don’t match'), 'wrong password explained: ' + sh.querySelector('.web-msg').textContent);
-    sb.opts.mail = false; btn('Forgot your password?').click(); await sleep(40);
-    ok(!sb.recovers.length && sh.querySelector('.web-msg').textContent.includes('Continue with Google'), 'with no email service, forgot password points to Google: ' + sh.querySelector('.web-msg').textContent);
-    sb.opts.mail = true; btn('Forgot your password?').click(); await sleep(40);
-    ok(sb.recovers.length === 1 && sb.recovers[0].email === 'ana@example.com' && /^https:\/\/parlance\.test\//.test(sb.recovers[0].redirect) && sh.querySelector('.web-msg').textContent.includes('on its way'), 'forgot password sends a reset link back to Parlance ' + JSON.stringify(sb.recovers));
-    btn('New here? Create an account').click();
-    ok(!nameIn.hidden && btn('Create account'), 'create-account mode asks for a name');
-    nameIn.value = 'Ana'; passIn.value = 'short'; btn('Create account').click(); await sleep(20);
-    ok(sh.querySelector('.web-msg').textContent.includes('8 or more'), 'password length checked');
-    let reloads = 0; W1.w.webReload = () => { reloads++; };
-    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(450);
-    ok(reloads === 1 && sb.users.size === 1, 'account created, page reloads');
-    const keep1 = storageOf(W1.w);
-    ok(keep1['parlance.web.session'] && JSON.parse(keep1['parlance.v2']).langs.de.done['de-1-1'], 'session and progress kept in this browser');
-    ok(!W1.errors.length, 'no page errors W1 ' + JSON.stringify(W1.errors.slice(0, 3)));
-    W1.dom.window.close();
-    // after the reload: signed in, synced, named; what was done before signing in moves into the account
-    const uid = [...sb.users.keys()][0];
-    const W2 = await makeDom({ web: sb, storage: keep1 });
-    for (let i = 0; i < 60 && W2.E('Remote.status') !== 'synced'; i++) await sleep(25);
-    ok(W2.E('Remote.status') === 'synced' && W2.E('Remote.uid') === uid, 'signed in and synced: ' + W2.E('Remote.status'));
-    ok(store.has('data/users/' + uid + '/de') && JSON.parse(store.get('data/users/' + uid + '/de').blob).done['de-1-1'], 'progress from before signing in went to the account');
-    ok(W2.E('Me.name') === 'Ana' && sb.profiles.get(uid) === 'Ana', 'name comes from the account');
-    W2.E('UI.tab="me"; render()');
-    ok(W2.w.document.querySelector('.web-acct').textContent.includes('ana@example.com') && W2.w.document.querySelector('#sync-status').textContent.includes('Parlance account'), 'Me shows the account');
-    ok(W2.w.document.querySelector('.profile .avatar').textContent === 'A' && W2.w.document.querySelector('.profile h1').textContent === 'Ana' && ![...W2.w.document.querySelectorAll('.profile button')].length, 'signed in: your initial and name, no sign-in link');
-    await W2.E('queueFeedback({ id: "fw1", at: 1, type: "idea", text: "More food words", ctx: {} })');
-    ok(store.get('feedback/' + uid) && store.get('feedback/' + uid).items[0].text === 'More food words', 'feedback reaches the database');
-    let denied = null; try { await W2.E('Live.db.doc("content/x").set({ kind: "pack" })'); } catch (e) { denied = e; }
-    ok(denied && denied.code === 'invalid_argument' && !store.has('content/x'), 'learners can’t write live content: ' + JSON.stringify(denied));
-    ok(!W2.E('Live.owner') && !W2.E('studioAvailable()'), 'no Studio for learners');
-    const oldToken = W2.E('Web.session.access_token'); W2.E('Web.session.expires_at = 0');
-    W2.P.S.langs.de.xp = (W2.P.S.langs.de.xp || 0) + 5; W2.E('touch("de")'); await W2.E('syncNow()');
-    ok(W2.E('Web.session.access_token') !== oldToken && W2.E('Remote.status') === 'synced' && JSON.parse(store.get('data/users/' + uid + '/de').blob).xp >= 5, 'an expired session renews itself');
-    const keep2 = storageOf(W2.w);
-    ok(!W2.errors.length, 'no page errors W2 ' + JSON.stringify(W2.errors.slice(0, 3)));
-    W2.dom.window.close();
-    // the owner gets Studio and live content, then signs out
-    sb.owners.add(uid);
-    const W3 = await makeDom({ web: sb, storage: keep2 });
-    for (let i = 0; i < 60 && !W3.E('Live.owner'); i++) await sleep(25);
-    ok(W3.E('studioAvailable()'), 'the owner gets Studio on the web');
-    await W3.E('openStudio()');
-    ok(W3.E('Studio.fb.length') === 1 && W3.E('Studio.names')[uid] === 'Ana', 'Studio reads feedback and learner names');
-    W3.E('closeStudio()');
-    await W3.E('setConfig({ latest: "4.9.9" })');
-    ok(store.get('content/config').latest === '4.9.9', 'the owner writes live content');
-    W3.E('UI.tab="me"; render()');
-    let outs = 0; W3.w.webReload = () => { outs++; };
-    W3.w.localStorage.setItem('parlance.genmiss', '{"de":["Haus"]}');
-    [...W3.w.document.querySelectorAll('.web-acct button')].find(b => b.textContent === 'Sign out').click(); await sleep(60);
-    ok(W3.w.localStorage.getItem('parlance.genmiss') === null, 'signing out clears the missed-articles list too');
-    ok(outs === 1 && !W3.E('Web.session') && !W3.w.localStorage.getItem('parlance.web.session'), 'signing out forgets the session');
-    ok(!W3.errors.length, 'no page errors W3 ' + JSON.stringify(W3.errors.slice(0, 3)));
-    W3.dom.window.close();
-    // coming back from Google: the session arrives in the URL fragment, and Google's photo becomes the avatar
-    const t = sb.issue(uid); sb.users.get(uid).meta.avatar_url = 'https://lh3.googleusercontent.com/a/ana';
-    const W4 = await makeDom({ web: sb, hash: '#access_token=' + t.access_token + '&expires_in=3600&refresh_token=' + t.refresh_token + '&token_type=bearer' });
-    for (let i = 0; i < 60 && W4.E('Remote.status') !== 'synced'; i++) await sleep(25);
-    ok(W4.E('Remote.status') === 'synced' && W4.E('Web.session.user.id') === uid && W4.w.location.hash === '', 'Google sign-in lands signed in, URL cleaned');
-    ok(W4.P.S.langs.de.done['de-1-1'], 'account progress loads on a new device');
-    W4.E('UI.tab="me"; render()');
-    { const img = W4.w.document.querySelector('.profile img.avatar'); ok(img && img.getAttribute('src') === 'https://lh3.googleusercontent.com/a/ana' && img.getAttribute('referrerpolicy') === 'no-referrer', 'Google photo as the avatar');
-      if (img) img.dispatchEvent(new W4.w.Event('error'));
-      ok(W4.w.document.querySelector('.profile .avatar').textContent === 'A', 'a photo that won’t load falls back to your initial'); }
-    // changing your name, and saving a backup file
-    W4.E('openWebName()'); await sleep(20);
-    const nameSheet = [...W4.w.document.querySelectorAll(".sheet")].pop(), newNameIn = nameSheet.querySelector("input");
-    ok(newNameIn && newNameIn.value === "Ana", "name sheet starts with your name");
-    newNameIn.value = "Anita"; [...nameSheet.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); await sleep(60);
-    ok(sb.users.get(uid).meta.name === 'Anita' && sb.profiles.get(uid) === 'Anita' && W4.E('Me.name') === 'Anita', 'name changed in the account, profile and greeting');
-    let saved = null; W4.w.URL.createObjectURL = () => 'blob:parlance'; W4.w.URL.revokeObjectURL = () => {};
-    W4.w.HTMLAnchorElement.prototype.click = function(){ saved = this.download; };
-    W4.E('UI.tab="me"; render()');
-    const dlBtn = [...W4.w.document.querySelectorAll('button')].find(b => b.textContent === 'Download a backup file');
-    ok(!!dlBtn, 'the web version offers a backup file');
-    if (dlBtn){ dlBtn.click(); await sleep(120); }
-    ok(/^parlance-backup-\d{4}-\d\d-\d\d\.txt$/.test(saved || ''), 'backup file saved: ' + saved);
-    ok(!W4.errors.length, 'no page errors W4 ' + JSON.stringify(W4.errors.slice(0, 3)));
-    W4.dom.window.close();
-    // back from a password-reset email: signed in, then asked for a new password
-    const rt = sb.issue(uid);
-    const W5 = await makeDom({ web: sb, hash: '#access_token=' + rt.access_token + '&expires_in=3600&refresh_token=' + rt.refresh_token + '&token_type=bearer&type=recovery' });
-    for (let i = 0; i < 80 && ![...W5.w.document.querySelectorAll('.sheet h3')].some(x => x.textContent === 'Set a new password'); i++) await sleep(25);
-    const pwSheet = [...W5.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Set a new password');
-    ok(!!pwSheet && W5.E('Web.session.user.id') === uid, 'reset link signs in and asks for a new password');
-    if (pwSheet){ pwSheet.querySelector('input').value = 'a brand new password'; [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click(); await sleep(60); }
-    ok(sb.users.get(uid).password === 'a brand new password', 'new password saved');
-    ok(!W5.errors.length, 'no page errors W5 ' + JSON.stringify(W5.errors.slice(0, 3)));
-    W5.dom.window.close();
-    // Home Screen: iPhone Safari gets the Share tip, the installed app doesn't, Chrome's install prompt becomes a button
-    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-    const homeCard = async opts => { const X = await makeDom({ web: sb, seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } }, ...opts }); await sleep(60); X.E('UI.tab="me"; render()'); return X; };
-    const H1 = await homeCard({ ua: IPHONE });
-    const iosBtn = H1.w.document.querySelector('.web-home button');
-    ok(iosBtn && iosBtn.textContent === 'Add to Home Screen', 'iPhone Safari gets an Add to Home Screen button too');
-    if (iosBtn){ iosBtn.click(); await sleep(30); }
-    const help = H1.w.document.querySelector('.sheet .hs-steps');
-    ok(help && help.querySelectorAll('.hs-step').length === 3 && /Tap Share/.test(help.textContent) && /Add to Home Screen/.test(help.textContent) && H1.w.document.querySelector('.web-home'), 'and it shows Safari’s steps');
-    H1.dom.window.close();
-    const H2 = await homeCard({ ua: IPHONE, standalone: true });
-    ok(!H2.w.document.querySelector('.web-home'), 'no tip once Parlance opens from the Home Screen');
-    H2.dom.window.close();
-    const H3 = await homeCard({});
-    ok(!H3.w.document.querySelector('.web-home'), 'no tip on a browser that can’t install');
-    let prompted = 0; const ev = new H3.w.Event('beforeinstallprompt'); ev.prompt = async () => { prompted++; };
-    H3.w.dispatchEvent(ev); H3.E('render()');
-    const addBtn = [...H3.w.document.querySelectorAll('.web-home button')].find(b => b.textContent === 'Add to Home Screen');
-    ok(!!addBtn, 'Chrome’s install prompt is offered in Me');
-    if (addBtn){ addBtn.click(); await sleep(30); }
-    ok(prompted === 1 && !H3.w.document.querySelector('.web-home'), 'the button installs once, then the card goes away');
-    ok(!H3.errors.length && !H1.errors.length, 'no page errors H ' + JSON.stringify(H3.errors.concat(H1.errors).slice(0, 3)));
-    H3.dom.window.close();
-    // the web build: a full page that turns the web host on, with a manifest and icons
-    require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'dev', 'web.js')], { cwd: ROOT });
-    const built = fs.readFileSync(path.join(ROOT, 'dist', 'index.html'), 'utf8'), manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'manifest.webmanifest'), 'utf8'));
-    ok(built.startsWith('<!doctype html>') && built.includes('window.PARLANCE_WEB = true') && built.includes('rel="manifest"') && built.includes('rel="apple-touch-icon" href="media/icons/icon-180.png"'), 'web build page');
-    // vercel.json's Content-Security-Policy allows the build's one inline script by hash: if that script changes, the page would load with no scripts
-    {
-      const inline = [...built.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-      const csp = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')).headers[0].headers.find(h => h.key === 'Content-Security-Policy').value;
-      const hash = s => "'sha256-" + require('crypto').createHash('sha256').update(s).digest('base64') + "'";
-      ok(inline.length === 1 && csp.includes(hash(inline[0])), 'the CSP hash matches the web build’s inline script (' + inline.length + ' inline: ' + inline.map(hash).join(' ') + ')');
-      ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(built.replace(/<script>[\s\S]*?<\/script>/, '')), 'no other inline scripts in the web build');
-      ok(!/unsafe-eval|script-src[^;]*unsafe-inline/.test(csp), 'the CSP never allows eval or inline scripts');
-    }
-    ok(manifest.display === 'standalone' && /^#[0-9A-F]{6}$/i.test(manifest.theme_color) && manifest.icons.every(i => fs.existsSync(path.join(ROOT, 'dist', i.src))) && fs.existsSync(path.join(ROOT, 'dist', 'media', 'icons', 'icon-180.png')), 'web manifest and icons ' + JSON.stringify(manifest.icons.map(i => i.src)));
-  }
-  /* ---------- 12. friends: invites, the league, duels, cheers, removing (learners sharing one database) ---------- */
-  {
-    const store = new Map();
-    const seed = () => ({ 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', filmSeen: true } } });
-    const btnIn = (root, t) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === t);
-    const lastSheet = X => [...X.w.document.querySelectorAll('.sheet-back:not(.out) .sheet')].pop();
-    const started = async X => { for (let i = 0; i < 80 && !X.E('Social.started'); i++) await sleep(25); };
-    const M = await makeDom({ claude: fakeClaude(store, { uid: 'u_matt', name: 'Matt Colfax' }), seed: seed() });
-    const A = await makeDom({ claude: fakeClaude(store, { uid: 'u_ana', name: 'Ana López' }), seed: seed() });
-    await started(M); await started(A);
-    ok(M.E('Social.started') && A.E('Social.started') && M.E('socialState()') === 'ok', 'friends start once signed in');
-    // the tab: an intro, then your card and an invite
-    M.E('UI.tab="friends"; render()');
-    const md = M.w.document;
-    const tabBtn = [...md.querySelectorAll('.tab')].find(b => b.textContent.includes('Friends'));
-    ok(md.querySelectorAll('.tab').length === 6 && tabBtn && tabBtn.getAttribute('aria-current') === 'page', 'Friends has its own tab');
-    ok(md.querySelector('.fr-hero') && md.querySelector('.fr-hero').textContent.includes('Learn with friends') && md.querySelector('.fr-privacy'), 'friends intro explains who sees your card');
-    btnIn(md.querySelector('.fr-hero'), 'Invite a friend').click(); await sleep(40);
-    let sh = lastSheet(M);
-    ok(sh && sh.querySelector('#fr-name') && sh.querySelector('#fr-name').value === 'Matt' && sh.querySelectorAll('.fr-bird').length === M.E('BIRDS.length') && M.E('BIRDS.length') >= 17 && sh.querySelector('.fr-bird[aria-label="Kiwi"]'), 'card setup starts with your first name and a choice of pictures');
-    [...sh.querySelectorAll('.fr-bird')].find(b => b.getAttribute('aria-label') === 'Jonas').click();
-    btnIn(lastSheet(M), 'Continue').click(); await sleep(450);
-    const mattCard = [...store.keys()].find(k => k.startsWith('cards/u_matt/'));
-    ok(mattCard && /^cards\/u_matt\/[A-Za-z0-9]{24}\/card$/.test(mattCard) && store.get(mattCard).name === 'Matt' && store.get(mattCard).bird === 'jonas', 'card published at a secret path: ' + mattCard);
-    sh = lastSheet(M);
-    const invite = sh && sh.querySelector('textarea') ? sh.querySelector('textarea').value : '';
-    const mattCode = M.E('myCode()');
-    ok(/^Pc1\.[A-Za-z0-9]{24}\.u_matt$/.test(mattCode) && invite.includes(mattCode) && invite.includes('claude.ai/artifact/'), 'invite carries the code and the link: ' + invite);
-    btnIn(sh, 'Copy invite') && M.w.document.querySelectorAll('.sheet-back').forEach(b => b.remove());
-    // Ana pastes the whole message
-    A.E('UI.tab="friends"; render()');
-    const ad = A.w.document;
-    btnIn(ad.querySelector('.fr-hero'), 'I have an invite').click(); await sleep(40);
-    lastSheet(A).querySelector('#fr-name').value = 'Ana';
-    btnIn(lastSheet(A), 'Continue').click(); await sleep(450);
-    sh = lastSheet(A);
-    ok(sh && sh.querySelector('h3').textContent === 'Add a friend', 'after the card, the invite box opens');
-    sh.querySelector('textarea').value = 'P' + 'c1.nope';
-    btnIn(sh, 'Add friend').click(); await sleep(60);
-    ok(sh.querySelector('.web-msg').textContent.includes('doesn’t look like a Parlance invite'), 'a broken invite is explained');
-    sh.querySelector('textarea').value = invite;
-    btnIn(sh, 'Add friend').click(); await sleep(300);
-    ok(A.E('friendIds()').includes('u_matt') && A.E('friendName("u_matt")') === 'Matt', 'Ana added Matt from his invite');
-    for (let i = 0; i < 60 && !M.E('friendIds().includes("u_ana")'); i++) await sleep(25);
-    ok(M.E('friendIds().includes("u_ana")'), 'Matt got Ana back through his inbox');
-    for (let i = 0; i < 40 && [...store.keys()].some(k => k.startsWith('inbox/')); i++) await sleep(25);
-    ok(![...store.keys()].some(k => k.startsWith('inbox/')), 'inbox notes are cleared once read');
-    ok(M.P.S.badges.friend && A.P.S.badges.friend, 'both get the first-friend badge');
-    // the league
-    A.E('addXP(40, "de")'); await A.E('socialPublish(true)');
-    await M.E('socialRefresh(true)'); M.E('UI.tab="friends"; render()');
-    let rows = [...md.querySelectorAll('.fr-league li')];
-    ok(rows.length === 2 && rows[0].textContent.includes('Ana') && rows[0].textContent.includes('40') && rows[1].textContent.includes('You'), 'league ranks Ana first by XP: ' + rows.map(r => r.textContent).join(' | '));
-    M.E('addXP(55, "de")');
-    btnIn(md, 'Goal days').click();
-    rows = [...md.querySelectorAll('.fr-league li')];
-    ok(rows[0].textContent.includes('Matt') && /1\s*goal day/.test(rows[0].textContent), 'goal days rank you first once your goal is met: ' + rows.map(r => r.textContent).join(' | '));
-    btnIn(md, 'Streak').click();
-    ok(md.querySelector('.fr-league .flame'), 'streak league');
-    // a duel: Matt challenges, Ana accepts
-    btnIn(md, 'Challenge a friend').click(); await sleep(30);
-    sh = lastSheet(M);
-    btnIn(sh, 'Most lessons').click();
-    btnIn(lastSheet(M), 'Send challenge').click(); await sleep(200);
-    const did = Object.keys(M.P.S.social.duels)[0];
-    ok(did && M.P.S.social.duels[did].state === 'pending' && store.get(M.E('cardPath(Remote.uid, S.social.secret)')).duels.length === 1, 'challenge sent');
-    await A.E('socialRefresh(true)'); A.E('render()');
-    ok(A.E('socialAlerts()') === 1 && ad.querySelector('.tab .badge.dot[aria-label="New from friends"]'), 'Ana sees the challenge, with a dot on the tab');
-    const al = ad.querySelector('.fr-alert');
-    ok(al && al.textContent.includes('Matt challenged you') && al.textContent.includes('Most lessons'), 'challenge card: ' + (al && al.textContent));
-    btnIn(al, 'Accept').click(); await sleep(200);
-    const ad1 = A.P.S.social.duels[did];
-    ok(ad1 && ad1.state === 'on' && ad1.start === A.E('today()') && ad1.end === A.E('addDays(today(), 6)'), 'Ana accepted: the week starts today');
-    await M.E('socialRefresh(true)');
-    ok(M.P.S.social.duels[did].state === 'on' && M.P.S.social.duels[did].end === ad1.end, 'Matt picks up the dates from Ana’s card');
-    A.E('bumpQuest("lessons", 2); addXP(1, "de")'); await A.E('socialPublish(true)');
-    await M.E('socialRefresh(true)'); M.E('render()');
-    const duelBox = md.querySelector('.fr-duel');
-    ok(duelBox && duelBox.textContent.includes('You vs Ana') && duelBox.textContent.includes('Ana is ahead') && duelBox.textContent.includes('7 days left'), 'duel shows the score: ' + (duelBox && duelBox.textContent));
-    ok(M.E('socialChallenge') && btnIn(md, 'Challenge a friend'), 'challenge button stays');
-    // the week ends: Matt did more lessons, so Matt wins
-    const past = M.E('addDays(today(), -8)'), pastEnd = M.E('addDays(today(), -2)');
-    for (const X of [M, A]){ X.E('Object.assign(S.social.duels[' + JSON.stringify(did) + '], { start: ' + JSON.stringify(past) + ', end: ' + JSON.stringify(pastEnd) + ' })'); }
-    M.E('S.days[' + JSON.stringify(M.E('addDays(today(), -3)')) + '] = { xp: 30, met: true, q: { lessons: 4 } }'); await M.E('socialPublish(true)');
-    A.E('S.days[' + JSON.stringify(A.E('addDays(today(), -3)')) + '] = { xp: 12, met: false, q: { lessons: 1 } }'); await A.E('socialPublish(true)');
-    const xpBefore = M.P.S.langs.de.xp;
-    await M.E('socialRefresh(true)');
-    const res = M.P.S.social.past[did];
-    ok(res && res.me === 4 && res.them === 1 && M.P.S.social.duels[did].state === 'done', 'duel settled: ' + JSON.stringify(res));
-    ok(M.P.S.langs.de.xp === xpBefore + M.E('XP.duelWin') && M.P.S.badges.rival, 'the winner gets bonus XP and a badge');
-    M.E('render()');
-    ok(md.querySelector('.fr-duel.done.won') && md.querySelector('.fr-duel.done').textContent.includes('You beat Ana'), 'finished duel shows the result');
-    await M.E('socialRefresh(true)');
-    ok(M.P.S.langs.de.xp === xpBefore + M.E('XP.duelWin'), 'the bonus is paid once');
-    await A.E('socialRefresh(true)');
-    ok(A.P.S.social.past[did] && A.P.S.social.past[did].me === 1 && A.P.S.social.past[did].them === 4, 'Ana sees the same result from her side');
-    // cheers
-    await M.E('socialCheer("u_ana")');
-    await A.E('socialRefresh(true)'); A.E('UI.tab="friends"; render()');
-    const ch = ad.querySelector('.fr-alert.cheer');
-    ok(ch && ch.textContent.includes('Matt cheered you on'), 'Ana sees Matt’s cheer');
-    btnIn(ch, 'Cheer back').click(); await sleep(150);
-    ok(!ad.querySelector('.fr-alert.cheer') && A.P.S.social.cheers.u_matt === A.E('today()') && A.E('socialAlerts()') === 0, 'cheering back clears the card');
-    await M.E('socialRefresh(true)');
-    ok(M.E('cheerFrom("u_ana")'), 'Matt gets the cheer back');
-    // a friend's sheet
-    M.E('UI.tab="friends"; render()');
-    [...md.querySelectorAll('.fr-league li')].find(li => li.textContent.includes('Ana')).querySelector('button').click(); await sleep(30);
-    sh = lastSheet(M);
-    ok(sh && sh.querySelector('h3').textContent === 'Ana' && sh.querySelector('.fr-week') && sh.textContent.includes('1 won, 0 lost'), 'friend sheet with the week and your duel record: ' + (sh && sh.textContent));
-    M.w.document.querySelectorAll('.sheet-back').forEach(b => b.remove());
-    // a duel settled more than a week after it ended: the account still holds it as "on", and it must not pay again
-    M.E('S.social.duels.dLate = { id: "dLate", a: Remote.uid, b: "u_ana", metric: "xp", at: Date.now() - 20 * DAY_MS, u: Date.now() - 18 * DAY_MS, state: "on", start: addDays(today(), -18), end: addDays(today(), -12) }');
-    M.E('S.days[addDays(today(), -14)] = { xp: 50, met: true, q: { lessons: 2 } }');
-    await M.E('syncNow(true)');
-    ok(JSON.parse(store.get('data/users/u_matt/social').blob).duels.dLate.state === 'on', 'the account holds the late duel as on');
-    const lateXP = M.P.S.langs.de.xp, lateDay = M.E('todayXP()'), lateTotal = M.E('S.days[today()].xp'), lateBonus = M.E('S.days[today()].bonus || 0');
-    for (let i = 0; i < 3; i++){ await M.E('socialRefresh(true)'); await sleep(30); await M.E('syncNow(true)'); await sleep(30); }
-    ok(M.P.S.social.past.dLate && M.P.S.social.past.dLate.me === 50, 'the late duel is settled: ' + JSON.stringify(M.P.S.social.past.dLate));
-    ok(M.P.S.langs.de.xp === lateXP + M.E('XP.duelWin') && M.E('S.days[today()].xp') === lateTotal + M.E('XP.duelWin') && M.E('S.days[today()].bonus') === lateBonus + M.E('XP.duelWin') && M.E('todayXP()') === lateDay, 'a late duel pays once, not on every refresh: ' + (M.P.S.langs.de.xp - lateXP) + ' XP');
-    const lateSrv = JSON.parse(store.get('data/users/u_matt/social').blob).duels.dLate;
-    ok(!M.P.S.social.duels.dLate && !(lateSrv && lateSrv.state === 'on'), 'the finished duel leaves the account too: ' + JSON.stringify(lateSrv));
-    ok(M.E('mergeSocial({ past: { dX: { me: 1 } }, duels: {} }, { duels: { dX: { id: "dX", a: "u_matt", b: "u_ana", metric: "xp", state: "on", end: addDays(today(), -1) } } }).duels.dX.state') === 'done', 'a merge never brings a settled duel back as on');
-    // a duel win counts toward your totals and the week (league, duels), not the daily goal
-    const dw = M.E('XP.duelWin');
-    const bonusDay = JSON.parse(M.E(`(() => { const k = today(), keep = S.days[k], xp = S.langs.de.xp; S.days[k] = { xp: 0, met: false }; addXP(XP.duelWin, 'de', true); const d = S.days[k];
-      const r = { xp: d.xp, bonus: d.bonus, met: d.met, goal: todayXP(), quest: questProgress('xp30'), card: cardDays(S.days)[k], cal: streakCalendar(streakInfo()).querySelector('.cal-d.today').className, lang: S.langs.de.xp - xp };
-      S.days[k] = keep; S.langs.de.xp = xp; return JSON.stringify(r); })()`));
-    ok(bonusDay.xp === dw && bonusDay.bonus === dw && !bonusDay.met && bonusDay.goal === 0 && bonusDay.quest === 0 && bonusDay.lang === dw && bonusDay.card && bonusDay.card[0] === dw && !bonusDay.card[2] && !/\b(met|some)\b/.test(bonusDay.cal), 'a duel win alone doesn’t meet the daily goal, and still counts toward totals and the week: ' + JSON.stringify(bonusDay));
-    const mergedDay = JSON.parse(M.E('JSON.stringify(mergeDays({ "2026-10-01": { xp: 30, met: true, bonus: 20 } }, { "2026-10-01": { xp: 25, met: false, extra: 1 } })["2026-10-01"])'));
-    ok(mergedDay.xp === 30 && mergedDay.met && mergedDay.bonus === 20 && mergedDay.extra === 1, 'merging days keeps the bonus and fields it doesn’t know: ' + JSON.stringify(mergedDay));
-    // a third friend, then removing one: the old card goes, the others get the new code
-    const B = await makeDom({ claude: fakeClaude(store, { uid: 'u_bo', name: 'Bo' }), seed: seed() });
-    await started(B);
-    await B.E('socialSaveCard("Bo", "pip")');
-    const rb = await B.E('socialAccept(' + JSON.stringify(mattCode) + ')');
-    ok(rb && rb.ok, 'Bo adds Matt');
-    for (let i = 0; i < 60 && !M.E('friendIds().includes("u_bo")'); i++) await sleep(25);
-    ok(M.E('friendIds().length') === 2, 'Matt has two friends');
-    await M.E('socialRemove("u_bo")');
-    const newCard = M.E('cardPath(Remote.uid, S.social.secret)');
-    ok(!store.has(mattCard) && store.has(newCard) && newCard !== mattCard, 'removing a friend moves your card to a new secret');
-    for (let i = 0; i < 60 && A.E('S.social.friends.u_matt.code') !== M.E('myCode()'); i++) await sleep(25);
-    ok(A.E('S.social.friends.u_matt.code') === M.E('myCode()'), 'Ana got Matt’s new code in her inbox');
-    await A.E('socialRefresh(true)');
-    ok(A.E('friendCard("u_matt")') && A.E('friendCard("u_matt").name') === 'Matt', 'Ana still sees Matt');
-    await B.E('socialRefresh(true)'); B.E('UI.tab="friends"; render()');
-    ok(!B.E('friendCard("u_matt")') && B.w.document.querySelector('.fr-league li.gone') && B.w.document.querySelector('.fr-league li.gone').textContent.includes('Not sharing right now'), 'Bo no longer sees Matt');
-    const r0 = await B.E('socialAccept(' + JSON.stringify(mattCode) + ')');
-    ok(r0.error && r0.error.includes('isn’t active anymore'), 'the old invite stops working');
-    // codes from the other home, and your own
-    const rw = await A.E('socialAccept("Pw1.abcdefghijklmnopqrstuvwx.0000-1111")');
-    ok(rw.error && rw.error.includes('web version'), 'an invite from the web version is explained: ' + rw.error);
-    const ro = await A.E('socialAccept(myCode())');
-    ok(ro.error && ro.error.includes('your own invite'), 'your own invite is caught');
-    // friends sync privately with the rest of your progress, and a second device carries on
-    await M.E('syncNow(true)');
-    const ms = JSON.parse(store.get('data/users/u_matt/social').blob);
-    ok(ms.friends.u_ana && ms.friends.u_bo.gone && ms.secret === M.E('S.social.secret') && ms.on, 'friends saved to your account');
-    const M2 = await makeDom({ claude: fakeClaude(store, { uid: 'u_matt', name: 'Matt Colfax' }), seed: seed() });
-    await started(M2);
-    ok(M2.E('friendIds().join()') === 'u_ana' && M2.E('S.social.secret') === M.E('S.social.secret'), 'a second device has the same friends and card');
-    await M2.E('socialRefresh(true)');
-    ok(M2.E('friendCard("u_ana").name') === 'Ana', 'and reads their cards');
-    // backups don't carry friends across homes
-    const merged = M.E('mergeWhole(S, mergeState(defaultState(), { social: { on: true, home: "w", secret: "abcdefghijklmnopqrstuvwx", since: 9e12, friends: { x: { code: "Pw1.abcdefghijklmnopqrstuvwx.x", at: 1 } } } }))');
-    ok(merged.social.home === 'c' && !merged.social.friends.x, 'a backup from the web version leaves your friends alone');
-    // leaving
-    await A.E('socialLeave()');
-    ok(!A.E('S.social.on') && !A.E('friendIds().length') && ![...store.keys()].some(k => k.startsWith('cards/u_ana/')), 'leaving Friends deletes your card');
-    A.E('render()');
-    ok(ad.querySelector('.fr-hero'), 'and brings back the intro');
-    // view-only visitors can't make a card
-    const V = await makeDom({ claude: fakeClaude(new Map(), { readOnly: true, uid: 'u_view' }), seed: seed() });
-    for (let i = 0; i < 40 && V.E('Remote.status') !== 'device'; i++) await sleep(25);
-    V.E('UI.tab="friends"; render()');
-    ok(V.E('socialState()') === 'readonly' && V.w.document.querySelector('.fr-hero .notice').textContent.includes('can only be viewed'), 'view-only copy explains why Friends is off');
-    const N = await makeDom({ seed: seed() });
-    N.E('UI.tab="friends"; render()');
-    ok(N.w.document.querySelector('.fr-hero .notice') && N.w.document.querySelector('.fr-hero .notice').textContent.includes('Claude account'), 'without Claude, Friends says what it needs');
-    for (const X of [M, A, B, M2, V, N]){ ok(!X.errors.length, 'no page errors (friends) ' + JSON.stringify(X.errors.slice(0, 3))); X.dom.window.close(); }
-  }
-  /* ---------- 12b. friends on the web: an invite link waits through sign-in ---------- */
-  {
-    const store = new Map(), sb = fakeSupabase(store);
-    const mk = (id, email, name) => { sb.users.set(id, { id, email, password: 'x', meta: { name } }); const t = sb.issue(id); return JSON.stringify({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at, user: { id, email, name } }); };
-    const ana = '00000001-0000-4000-8000-0000000000aa', bo = '00000002-0000-4000-8000-0000000000bb';
-    const st = { 'parlance.v2': JSON.stringify({ settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0', filmSeen: true } }) };
-    const WA = await makeDom({ web: sb, storage: { ...st, 'parlance.web.session': mk(ana, 'ana@example.com', 'Ana') } });
-    for (let i = 0; i < 80 && !WA.E('Social.started'); i++) await sleep(25);
-    ok(WA.E('Social.started') && WA.E('socialHome()') === 'w', 'friends run on the web version');
-    await WA.E('socialSaveCard("Ana", "sofia")');
-    const code = WA.E('myCode()'), text = WA.E('inviteText()');
-    ok(/^Pw1\./.test(code) && text.includes('parlance-iota.vercel.app/?friend=' + encodeURIComponent(code)), 'web invites are links: ' + text);
-    let denied = null; try { await WA.E('Remote.db.doc("cards/' + bo + '/abcdefghijklmnopqrstuvwx/card").set({ name: "fake" })'); } catch (e) { denied = e; }
-    ok(denied && denied.code === 'invalid_argument', 'nobody writes someone else’s card');
-    // Bo opens the link signed out: the invite waits; after signing in, Parlance offers to add Ana
-    const WB0 = await makeDom({ web: sb, storage: st, hash: '?friend=' + encodeURIComponent(code) });
-    await sleep(100);
-    ok(WB0.w.location.search === '' && JSON.parse(WB0.w.localStorage.getItem('parlance.invite')).code === code, 'the invite waits in the browser and the link is tidied');
-    WB0.E('UI.tab="friends"; render()');
-    ok(WB0.w.document.querySelector('.fr-hero').textContent.includes('Sign in to accept'), 'signed out, the invite asks you to sign in');
-    const keep = storageOf(WB0.w); WB0.dom.window.close();
-    const WB = await makeDom({ web: sb, storage: { ...keep, 'parlance.web.session': mk(bo, 'bo@example.com', 'Bo') } });
-    let offer = null;
-    for (let i = 0; i < 120 && !offer; i++){ await sleep(25); offer = [...WB.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Ana invited you'); }
-    ok(!!offer, 'after signing in, Parlance offers to add Ana');
-    if (offer){ [...offer.querySelectorAll('button')].find(b => b.textContent === 'Add Ana').click(); await sleep(300); }
-    const setup = [...WB.w.document.querySelectorAll('.sheet-back:not(.out) .sheet')].pop();
-    ok(setup && setup.querySelector('#fr-name').value === 'Bo', 'Bo makes a card first');
-    if (setup){ [...setup.querySelectorAll('button')].find(b => b.textContent === 'Continue').click(); await sleep(700); }
-    ok(WB.E('friendIds().join()') === ana && !WB.w.localStorage.getItem('parlance.invite'), 'Bo and Ana are friends; the invite is used up');
-    ok(WB.E('UI.tab') === 'friends', 'Bo lands on Friends');
-    await WA.E('Remote.db.collection(inboxPath(Remote.uid, S.social.secret)).get().then(s => readInbox(s.docs, Social.inboxKey))');
-    ok(WA.E('friendIds().join()') === bo && ![...store.keys()].some(k => k.startsWith('inbox/')), 'Ana adds Bo back and clears her inbox');
-    WA.E('Social.blocked = true; UI.tab = "friends"; render()');
-    ok(WA.E('socialState()') === 'notready' && WA.w.document.querySelector('.fr-hero .notice').textContent.includes('isn’t ready on the web version'), 'if the web database can’t take cards yet, Friends says so');
-    WA.E('Social.blocked = false');
-    for (const X of [WA, WB]){ ok(!X.errors.length, 'no page errors (web friends) ' + JSON.stringify(X.errors.slice(0, 3))); X.dom.window.close(); }
-  }
-  /* ---------- 13. follow-ups (4.45.0): the small things the reviews left ---------- */
-  {
-    const R = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0' } } } });
-    const rd = R.w.document, E = R.E;
-    const cssOf = f => fs.readFileSync(path.join(ROOT, 'styles', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const rule = (css, sel) => { const m = css.match(new RegExp('(?:^|})\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}')); return m ? m[1].replace(/\s+/g, '') : ''; };
-    const base = cssOf('base.css'), comp = cssOf('components.css'), meSrc = fs.readFileSync(path.join(ROOT, 'js', 'ui', 'me.js'), 'utf8');
-    // R-52: Me's links and small buttons
-    ok(/class: 'linkish small', href: 'privacy\.html'/.test(meSrc) && /class: 'linkish small', href: 'terms\.html'/.test(meSrc), 'follow-ups: the Privacy and Terms links on Me use the link colour, not the browser’s blue');
-    ok(rule(base, '.btn-sm').includes('min-height:44px'), 'follow-ups: a small button is still a 44px tap target');
-    // R-60 (chips): a story's chips are 44px tall
-    ok(rule(comp, '.chip-btn').includes('min-height:44px'), 'follow-ups: the story chips (Show text, Translate, Save) are 44px tall');
-    // R-54: the checkpoint takes the run's language; a resumed run of five glows; the finish bubble clears the date
-    E('S.settings.lang = "de"; startCheckpoint(COURSE.es.units[0], true, "es")');
-    ok(E('Run.lang') === 'es' && E('Run.mode') === 'checkpoint', 'follow-ups: a checkpoint started from a finish screen uses the run’s language, not the setting: ' + E('Run.lang'));
-    E('endRun(); S.settings.lang = "es"');
-    E('startLesson(COURSE.es.units[0].lessons[0].id); resumeApply({ r: { combo: 6 }, queue: buildLesson(Run.lesson), pos: 0 })');
-    ok(E('OV.prog.classList.contains("hot")'), 'follow-ups: a lesson resumed on a run of six glows again');
-    E('endRun(); startLesson(COURSE.es.units[0].lessons[0].id); resumeApply({ r: { combo: 2 }, queue: buildLesson(Run.lesson), pos: 0 })');
-    ok(!E('OV.prog.classList.contains("hot")'), 'follow-ups: a lesson resumed on a run of two does not glow');
-    E('endRun()');
-    { const pr = rule(comp, '.complete-pip'), bot = +/bottom:(-?\d+)px/.exec(pr)[1], right = +/right:(-?\d+)px/.exec(pr)[1];
-      ok(bot < -14 && right < -30, 'follow-ups: the finish screen’s bird sits down and out from the stamp, so its bubble clears the date: ' + pr); }
-    // R-56: Learn's tiles differ in every language; tab jumps keep the scroll of the tab they leave; one shaky word reads right
-    { const st = rule(comp, '.stat.streak'), xp = rule(comp, '.stat.xp'), due = rule(comp, '.stat.due');
-      ok(st === 'background:var(--surface);box-shadow:var(--edge);color:var(--ink)' && xp.includes('background:var(--warn-bg)') && due.includes('background:var(--line-soft)'), 'follow-ups: Learn’s three tiles are a plain card, a warm tile and a language tint: ' + st); }
-    for (const l of ['de', 'es', 'it']){
-      E('S.settings.lang = "' + l + '"; UI.tab = "learn"; render()');
-      const tiles = [...rd.querySelectorAll('#app .stats .stat')];
-      ok(tiles.length === 3 && tiles[0].classList.contains('streak') && !!tiles[0].querySelector('.flame'), 'follow-ups: Learn shows its three tiles in ' + l);
-    }
-    E('S.settings.lang = "es"; UI.tab = "learn"; UI.scroll = {}; render()');
-    Object.defineProperty(R.w, 'scrollY', { configurable: true, get(){ return 321; } });
-    E('goTab("review")'); ok(E('UI.scroll.learn') === 321 && E('UI.scroll.review') === 0 && E('UI.tab') === 'review', 'follow-ups: goTab saves the scroll of the tab it leaves');
-    E('UI.tab = "learn"; UI.scroll = {}; render()'); rd.querySelector('#app .stat.due').click();
-    ok(E('UI.scroll.learn') === 321 && E('UI.tab') === 'review', 'follow-ups: the reviews tile saves Learn’s scroll too');
-    ok(/onclick: \(\) => \{ if \(UI\.scroll\) UI\.scroll\[UI\.tab\] = window\.scrollY \|\| 0; UI\.tab = 'talk'/.test(meSrc), 'follow-ups: Me’s Go to Talk saves Me’s scroll');
-    delete R.w.scrollY; E('UI.tab = "learn"; render()');
-    ok(E('(() => { const o = learnedEntries; learnedEntries = () => [{ item: {}, card: {} }]; const one = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = () => [{ item: {}, card: {} }, { item: {}, card: {} }, { item: {}, card: {} }]; const three = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = () => new Array(30).fill({ item: {}, card: {} }); const many = practiceTiles("es").find(x => x.id === "weak").sub; learnedEntries = o; return [one, three, many].join("|"); })()') === 'Your shakiest one|Your 3 shakiest|Your 12 shakiest', 'follow-ups: “Your 1 shakiest” reads “Your shakiest one”');
-    // R-57: five new stickers at most; a speed round with nothing right is kindly told so
-    E('picFor = () => "cat"; UI.tab = "learn"; render(); startLesson("es-3-1"); finishRun()');
-    { const fin = rd.querySelector('.overlay:not(.out) .complete'), strip = fin && [...fin.querySelectorAll('.learned')].find(x => /New stickers?/.test(x.textContent));
-      ok(!!strip && strip.querySelectorAll('.sticker').length >= 1 && strip.querySelectorAll('.sticker').length <= 5, 'follow-ups: the finish screen shows at most five new stickers: ' + (strip && strip.querySelectorAll('.sticker').length)); }
-    E('endRun()');
-    { const src = fs.readFileSync(path.join(ROOT, 'js', 'ui', 'speed.js'), 'utf8');
-      ok(src.includes("!Speed.score ? 'Have another go. Your words will come faster.' : 'Your best is '"), 'follow-ups: a speed round with no right answers says “Have another go. Your words will come faster.”'); }
-    // R-63: a folded unit's row is not a heading in a button; the keyboard works on it; the recap's line says what it counts
-    E('UI.tab = "learn"; UI.units = new Set(); S.langs.es.cp = {}; for (const l of COURSE.es.units[0].lessons) S.langs.es.done[l.id] = { at: "2026-01-01", acc: 1 }; render()');
-    { const tg = rd.querySelector('#app .unit.compact .unit-toggle');
-      ok(!!tg && !tg.closest('button') && !tg.querySelector('button') && tg.getAttribute('role') === 'button' && tg.getAttribute('tabindex') === '0' && tg.getAttribute('aria-expanded') === 'false', 'follow-ups: a folded unit row is a role=button row with no heading inside a button');
-      if (tg){ tg.dispatchEvent(new R.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-        const open = rd.querySelector('#app .unit-toggle[aria-expanded="true"]'); ok(!!open, 'follow-ups: Enter opens a folded unit');
-        if (open){ open.dispatchEvent(new R.w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); ok(!rd.querySelector('#app .unit-toggle[aria-expanded="true"]') && !!rd.querySelector('#app .unit.compact'), 'follow-ups: Space folds it again'); } } }
-    ok(fs.readFileSync(path.join(ROOT, 'js', 'ui', 'recap.js'), 'utf8').includes("' due now or this week'") && !fs.readFileSync(path.join(ROOT, 'js', 'ui', 'recap.js'), 'utf8').includes('coming up this week'), 'follow-ups: the recap says reviews are “due now or this week”');
-    ok(R.errors.length === 0, 'follow-ups: no page errors ' + R.errors.slice(0, 2).join(' | '));
-    R.w.close();
-  }
-  /* ---------- 14. tidy-ups (4.46.0): wording, a cached article check, a clearer test-out, missed articles first ---------- */
-  {
-    const R = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0' } } } });
-    const rd = R.w.document, E = R.E;
-    // WP1: wording
-    ok(E('GENDER_DRILL.it.why["l’"]') === 'Before a vowel, lo and la become l’.' && !E('JSON.stringify(GENDER_DRILL.it.why)').includes('il and la become'), 'tidy: the Italian l’ note says lo and la become l’');
-    ok(!E('getLesson("de-1-3").tip.body').includes('?,') && E('getLesson("de-1-3").tip.body').includes('**Woher kommst du?**'), 'tidy: de-1-3 has no "?," in its tip');
-    { const body = E('getLesson("it-1-2").tip.body'), para = body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)[2] || '';
-      ok(para.includes('**Il mio nome è Matt**') && /means “my name”/.test(para) && para.includes('**è** means “is”'), 'tidy: it-1-2 explains Il mio nome è Matt'); }
-    // WP2: the article check is cached per language and content version
-    ok(E('genderClashes("de") === genderClashes("de")') === true && E('(() => { const a = genderClashes("de"); Packs.version++; const b = genderClashes("de"), same = b === genderClashes("de"); Packs.version--; return a !== b && same; })()') === true, 'tidy: genderClashes is cached per language and content version');
-    // the test-out sheet
-    const sheetText = () => [...rd.querySelectorAll('.sheet')].pop().textContent;
-    E('S.langs.de.done = {}; S.langs.de.outs = {}; UI.tab = "learn"; render()');
-    E('confirmTestOut(COURSE.de.units[1])');
-    ok(sheetText().includes('Units before it that you haven’t finished stay open, and your route moves past them too.'), 'tidy: testing out further ahead says the units before stay open');
-    rd.querySelectorAll('.sheet-back').forEach(x => x.remove());
-    E('for (const l of COURSE.de.units[0].lessons) S.langs.de.done[l.id] = { at: "2026-01-01", acc: 1 }');
-    E('confirmTestOut(COURSE.de.units[1])');
-    const nextText = sheetText();
-    ok(nextText.includes('questions from') && !nextText.includes('Units before it'), 'tidy: testing out the next unit adds no extra line');
-    rd.querySelectorAll('.sheet-back').forEach(x => x.remove());
-    // missed articles come back first (this device only)
-    E('for (const u of COURSE.de.units.slice(0, 6)) for (const l of u.lessons){ S.langs.de.done[l.id] = { at: "2026-01-01", acc: 1 }; l.vocab.forEach((v, i) => { S.langs.de.cards[itemKey(l, "v", i)] = { n: 1, due: "2026-01-02", ts: 1 }; }); }');
-    R.w.localStorage.removeItem('parlance.genmiss');
-    const gen = JSON.parse(E('JSON.stringify(genderEntries("de").map(e => e.item.t))')), v2Before = R.w.localStorage.getItem('parlance.v2');
-    ok(gen.length >= 8, 'tidy: article practice has nouns to ask: ' + gen.length);
-    const pick = gen[gen.length - 1], other = gen[gen.length - 2];
-    const answer = (noun, right) => E('(() => { const e = genderEntries("de").find(x => x.item.t === ' + JSON.stringify(noun) + '), ex = genderEx(e); Run.first = new Map(); Run.tries = new Map(); Run.queue = []; Run.active = true; Run.mode = "genders"; Run.lang = "de"; Run.combo = 0; Run.xp = 0; showFeedback(ex, { ok: ' + right + ', level: "' + (right ? 'exact' : 'wrong') + '" }); return true; })()');
-    E('startGenders()'); E('closeOverlay(true)');
-    answer(pick, false);
-    ok(JSON.parse(R.w.localStorage.getItem('parlance.genmiss')).de[0] === pick && E('genderEntries("de")[0].item.t') === JSON.stringify(pick).slice(1, -1) && JSON.parse(E('JSON.stringify(genderPick("de").slice(0, 1).map(e => e.item.t))'))[0] === pick, 'tidy: a missed article comes back first');
-    answer(pick, true);
-    ok(!((JSON.parse(R.w.localStorage.getItem('parlance.genmiss')) || {}).de || []).includes(pick) && E('genderEntries("de")[0].item.t') === gen[0], 'tidy: a right answer takes it off the list');
-    for (const t of gen.slice(0, 25)) E('genMissNote("de", ' + JSON.stringify(t) + ', true)');
-    for (let i = 0; i < 25; i++) E('genMissNote("de", "Noun' + i + '", true)');
-    { const m = JSON.parse(R.w.localStorage.getItem('parlance.genmiss')); ok(m.de.length === 20 && m.de[0] === 'Noun24', 'tidy: the list stays under 20 per language'); }
-    ok(R.w.localStorage.getItem('parlance.v2') !== null && !R.w.localStorage.getItem('parlance.v2').includes('genmiss'), 'tidy: missed articles are not saved in parlance.v2');
-    E('Object.defineProperty(window, "localStorage", { configurable: true, get(){ throw new Error("no storage") } })');
-    { let threw = false, same = false; try { E('genMissNote("de", ' + JSON.stringify(other) + ', true)'); same = JSON.stringify(E('genderEntries("de").map(e => e.item.t)')) === JSON.stringify(gen) && E('genderPick("de").length') === E('Math.min(GENDER_DRILL.perSession, genderEntries("de").length)'); } catch (e){ threw = true; }
-      ok(!threw && same, 'tidy: with no storage the session is unchanged'); }
-    // R-64: a failed Italian checkpoint gets a kind word, not a cheer
-    E('S.settings.lang = "it"; confetti = () => {}; startCheckpoint(COURSE.it.units[0], true); Run.first.set("a", "wrong"); Run.first.set("b", "wrong"); finishRun()');
-    { const c = rd.querySelector('.overlay:not(.out) .complete'), say = c && c.querySelector('.complete-pip .pip-say') && c.querySelector('.complete-pip .pip-say').textContent;
-      ok(!!c && E('PIP_SAYS.it.oops').includes(say) && !E('PIP_SAYS.it.cheer').includes(say), 'tidy: a failed checkpoint in Italian gets a kind word: ' + say); }
-    ok(R.errors.length === 0, 'tidy: no page errors ' + R.errors.slice(0, 2).join(' | '));
-    R.w.close();
-  }
-  /* ---------- 15. languages load on demand: the learner's first, the others after the first screen (4.53.0) ---------- */
-  {
-    const seedOf = (lang, extra = {}) => ({ 'parlance.v2': { settings: { onboarded: true, lang, seenVersion: '9.0.0', filmSeen: true }, ...extra } });
-    const doneOf = id => ({ done: { [id]: { at: '2026-10-01', acc: 1, times: 1 } }, cards: {}, xp: 30 });
-    const appText = X => X.w.document.querySelector('#app').textContent;
-    const waitFor = async (X, expr) => { for (let i = 0; i < 300 && !X.E(expr); i++) await sleep(20); return !!X.E(expr); };
-    const full = A.P;   // the page the tests started with has every language
-    // 1. the files
-    {
-      const files = fs.readdirSync(path.join(ROOT, 'content')).filter(f => /^(de|es|it)-.*\.js$/.test(f) || /^stories-(de|es|it)\.js$/.test(f)).map(f => 'content/' + f);
-      const all = JSON.parse(A.E('JSON.stringify(Object.values(LANG_FILES).flat())'));
-      const per = LANG_IDS.map(l => A.E('LANG_FILES.' + l + '.length'));
-      const prob = [];
-      if (new Set(all).size !== all.length) prob.push('a file is listed twice');
-      for (const f of files){ if (!all.includes(f)) prob.push(f + ' is not in LANG_FILES'); if (page.includes('<script src="' + f + '"')) prob.push(f + ' has a script tag'); if (!page.includes('<link rel="preload" as="script" href="' + f + '">')) prob.push(f + ' has no preload link'); }
-      for (const f of all) if (!files.includes(f)) prob.push(f + ' is listed but missing');
-      if (new Set(per).size !== 1) prob.push('the languages list different numbers of files: ' + per.join());
-      // within each language the preload links come in the order the loader runs the files
-      const pre = [...page.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(m => m[1]);
-      for (const l of LANG_IDS){ const mine = pre.filter(f => f.startsWith('content/' + l + '-') || f === 'content/stories-' + l + '.js'); if (mine.join() !== A.E('LANG_FILES.' + l).join()) prob.push('the ' + l + ' preload links are not in LANG_FILES order'); }
-      ok(!prob.length && files.length === all.length && files.length >= 48, 'languages: index.html runs no lesson or story file, and LANG_FILES lists each exactly once ' + prob.slice(0, 3).join('; '));
-    }
-    // 2. the first screen needs only the learner's language
-    {
-      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { it: doneOf('it-1-1') } }) });
-      const deUnits = full.COURSE.de.units.length, itTitle = R.E('COURSE.it.units[0].title');
-      const early = R.E('[...Langs.ready].join()') === 'it' && R.E('COURSE.de.units.length') === 0 && R.E('COURSE.es.units.length') === 0 && R.E('typeof window.__parlance') === 'undefined' && R.E('S.settings.lang') === 'it';
-      const shown = appText(R).includes(itTitle) && !!R.w.document.querySelector('#app .view');
-      await R.E('langsAll()');
-      const late = R.E('[...Langs.ready].sort().join()') === 'de,es,it' && R.E('COURSE.de.units.length') === deUnits && deUnits > 0 && R.E('STORIES.length') === full.STORIES.length && R.E('langsAllReady()');
-      ok(early && shown && late && !R.errors.length, 'languages: the first screen needs only the learner’s language (early ' + early + ', shown ' + shown + ', late ' + late + ') ' + R.errors.slice(0, 2).join(' | '));
-      R.w.close();
-    }
-    // 3. switching to a language that isn't loaded
-    {
-      const R = await makeDom({ hold: true, seed: seedOf('it') });
-      R.E('setLang("de")');
-      const toasted = R.w.document.querySelector('#toast').textContent === 'Getting German ready…' && R.E('S.settings.lang') === 'it';
-      const switched = await waitFor(R, 'S.settings.lang === "de"');
-      await sleep(30);
-      const deTitle = R.E('COURSE.de.units[0].title');
-      ok(toasted && switched && R.E('langReady("de")') && appText(R).includes(deTitle) && R.E('document.documentElement.getAttribute("data-lang")') === 'de' && !R.errors.length, 'languages: switching to a language that isn’t loaded loads it first (toast ' + toasted + ', switched ' + switched + ') ' + R.errors.slice(0, 2).join(' | '));
-      R.w.close();
-    }
-    // 4. badges wait for the course
-    {
-      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: doneOf('de-1-1'), es: doneOf('es-1-1') } }) });
-      const kinds = ['stories8', 'levelA1', 'stickers50', 'shiny25'];
-      const before = R.E('JSON.stringify(checkBadges())');
-      const bad = kinds.filter(b => R.E('!!S.badges.' + b));
-      await R.E('langsAll()');
-      const after = R.E('JSON.stringify(checkBadges())');
-      const bad2 = kinds.filter(b => R.E('!!S.badges.' + b));
-      ok(R.E('Langs.ready.size') === 3 && !bad.length && !JSON.parse(before).includes('stories8') && !bad2.length && !JSON.parse(after).includes('stories8') && R.E('!!S.badges.first'), 'languages: badges wait for the course (' + before + ' / ' + bad.join() + ' / ' + after + ' / ' + bad2.join() + ')');
-      R.w.close();
-    }
-    // 5. the Friends card waits for every language
-    {
-      const store = new Map(), secret = 'abcdefghijklmnopqrstuvwx';
-      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: doneOf('de-1-1'), it: doneOf('it-1-1') }, social: { on: true, secret, name: 'Matt', bird: 'pip' } }) });
-      R.w.__db = fakeDB(store);
-      R.E('Remote.db = window.__db; Remote.uid = "u_ana"');
-      const held = R.E('Langs.ready.size') === 1;
-      const first = await R.E('socialPublish(true)');
-      const none = ![...store.keys()].some(k => k.startsWith('cards/'));
-      const waited = await waitFor(R, 'langsAllReady()');
-      const second = await R.E('socialPublish(true)');
-      const key = [...store.keys()].find(k => k.startsWith('cards/u_ana/'));
-      const card = key ? store.get(key) : null;
-      const levels = card ? JSON.stringify(card.langs) : '';
-      const match = !!card && LANG_IDS.every(l => (R.E('!!(S.langs.' + l + '.xp || Object.keys(S.langs.' + l + '.done).length)') ? !!card.langs[l] && card.langs[l].level === R.E('currentLevel("' + l + '")') : !card.langs[l]));
-      ok(held && first === false && none && waited && second === true && match && !!card.langs.de && !!card.langs.it && !R.errors.length, 'languages: the Friends card waits for every language (held ' + held + ', first ' + first + ', none ' + none + ', second ' + second + ', ' + levels + ') ' + R.errors.slice(0, 2).join(' | '));
-      R.w.close();
-    }
-    // 6. cards of a language that isn't loaded are kept
-    {
-      const stable = A.E('itemKey(getLesson("de-1-1"), "v", 1)'), migrated = A.E('itemKey(getLesson("de-1-1"), "v", 0)');
-      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { de: { done: {}, xp: 0, cards: { [stable]: { n: 2, ef: 2.5, iv: 3, due: '2026-10-11', ts: 500 }, 'de-1-1|v|0': { n: 1, ef: 2.5, iv: 1, due: '2026-10-02', ts: 400 } } } } }) });
-      const early = Object.keys(R.E('S.langs.de.cards')).sort().join('|'), want = [stable, 'de-1-1|v|0'].sort().join('|');
-      await R.E('langsAll()');
-      const late = Object.keys(R.E('S.langs.de.cards')).sort();
-      ok(early === want && late.length === 2 && late.includes(stable) && late.includes(migrated) && !late.includes('de-1-1|v|0') && R.E('S.langs.de.cards[' + JSON.stringify(migrated) + '].ts') === 400 && !R.errors.length, 'languages: cards of a language that isn’t loaded are kept (' + early + ' -> ' + late.join('|') + ') ' + R.errors.slice(0, 2).join(' | '));
-      R.w.close();
-    }
-    // 7. a language that fails to load says so
-    {
-      const R = await makeDom({ hold: true, seed: seedOf('it') });
-      R.E("langLoad = () => Promise.reject(new Error('test'))");
-      R.E('setLang("es")');
-      let label = '';
-      for (let i = 0; i < 100 && !label; i++){ await sleep(20); const b = R.w.document.querySelector('.sheet-back'); if (b) label = b.getAttribute('aria-label'); }
-      const btns = [...R.w.document.querySelectorAll('.sheet-back button')].map(b => b.textContent.trim());
-      ok(label === 'Couldn’t load Spanish' && R.E('S.settings.lang') === 'it' && btns.includes('Try again') && btns.includes('Not now'), 'languages: a language that fails to load says so (' + label + ', ' + btns.join() + ')');
-      R.w.close();
-    }
-    // 8. a save while the learner's language loads (the phone hides the page, or Try again reloads) keeps their progress
-    {
-      const R = await makeDom({ hold: true, seed: seedOf('it', { langs: { it: doneOf('it-1-1') } }), early: w => w.document.addEventListener('DOMContentLoaded', () => w.dispatchEvent(new w.Event('pagehide'))) });
-      const s = JSON.parse(R.w.localStorage.getItem('parlance.v2'));
-      ok(!!s.langs.it.done['it-1-1'] && s.langs.it.xp === 30 && s.settings.lang === 'it' && s.settings.onboarded === true, 'languages: a save while the learner’s language loads keeps their progress');
-      R.w.close();
-    }
-  }
+  if (SERIAL) await laterSections(A); else await laterPart;
   console.log('PASS', passes, 'FAIL', fails);
   process.exit(fails ? 1 : 0);
 }
