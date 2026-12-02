@@ -191,7 +191,6 @@ async function part(){
   console.log('@@PART ' + JSON.stringify({ passes, fails, ...out }));
   process.exit(0);
 }
-function storageOf(X){ const s = X.w.localStorage, o = {}; for (let i = 0; i < s.length; i++){ const k = s.key(i); o[k] = s.getItem(k); } return o; }
 
 /* the lesson player, driven by hand */
 function driver(A){
@@ -3654,7 +3653,7 @@ async function main(){
   else {
     E('saveLocal()');
     const seed = path.join(os.tmpdir(), 'parlance-test-' + process.pid + '.json');
-    fs.writeFileSync(seed, JSON.stringify(storageOf(A)));
+    fs.writeFileSync(seed, JSON.stringify(storageOf(A.w)));
     const parts = LANG_IDS.slice(1).map(lang => spawnPart('lang:' + lang, { PARLANCE_TEST_SEED: seed }));
     await playLanguage(A, LANG_IDS[0]);
     for (const r of await Promise.all(parts)){
