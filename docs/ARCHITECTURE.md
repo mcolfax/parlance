@@ -34,7 +34,7 @@ Parlance is a static web app published as one multi-file Claude artifact. There 
 | `content/*.js` | Lessons (`de-*`, `es-*`, `it-*`), stories (`stories-de|es|it.js`), cast, glossary (data only). The lesson and story files are listed in `LANG_FILES` (`js/config.js`), not `index.html` | add or fix built-in content |
 | `js/ui/*.js` | One file per screen: learn, recap, review, listen, speed, stories, talk, friends, me, runner (lessons), onboarding, film, feedback, studio | change a screen |
 | `js/main.js` | Boot order | rarely |
-| `dev/test.js` | End-to-end tests (jsdom) | run before every publish |
+| `dev/test.js` | End-to-end tests (jsdom), in four processes at once: the first language on the starting page, each other language on a copy of its state that merges back, and sections 5 onward on their own (`--serial` for one process) | run before every publish |
 | `dev/contrast.js` | Checks the contrast of the token pairs in `PAIRS`, both themes, and that the two dark blocks agree; run by `npm test`. Not published | add a color used as text or as a control's edge |
 | `dev/preview.py`, `dev/files.js` | Local preview server; the list of files to publish | rarely |
 | `dev/web.js`, `vercel.json` | Builds the web version into `dist/` (page, Home Screen manifest and icon tags); Vercel runs it on every push to `main` | change how the web version is served |

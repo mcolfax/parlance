@@ -22,7 +22,7 @@ Read these before anything else, and follow them throughout: `CLAUDE.md`, `docs/
 
 **Pushing.** This flow ships by committing to `main` and pushing (CLAUDE.md, "Shipping a release"); the scheduled task that runs it says so. On a network failure retry the push up to four times (2s, 4s, 8s, 16s). End every commit message with the attribution lines your session's instructions give.
 
-**The test suite** (`npm test`) takes 15–20 minutes in a cloud container. Run it with a 30-minute timeout or in the background, writing to `flow/shots/test.log` (not committed), and tell every agent the same. Run it where it matters (each package's agent, the verifier, and once before shipping), not after every small edit.
+**The test suite** (`npm test`) takes about 2–3 minutes: it runs in four processes at once (`node dev/test.js index.html --serial` runs it in one, as before). Run it with a 15-minute timeout or in the background, writing to `flow/shots/test.log` (not committed), and tell every agent the same. Run it where it matters (each package's agent, the verifier, and once before shipping), not after every small edit.
 
 Use the task list to track the stages below. Name the cycle `<YYYY-MM-DD>` (add `-2` if one already ran today).
 
