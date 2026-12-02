@@ -1214,9 +1214,12 @@ async function laterSections(A){
     btn('New here? Create an account').click();
     ok(!nameIn.hidden && btn('Create account'), 'create-account mode asks for a name');
     nameIn.value = 'Ana'; passIn.value = 'short'; btn('Create account').click(); await sleep(20);
-    ok(sh.querySelector('.web-msg').textContent.includes('8 or more'), 'password length checked');
+    ok(sh.querySelector('.web-msg').textContent.includes('10 or more') && !sh.querySelector('.web-rule').closest('[hidden]'), 'password length checked, rule shown: ' + sh.querySelector('.web-msg').textContent);
+    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(20);
+    ok(sh.querySelector('.web-msg').textContent === 'Add a capital letter, a number and a symbol, like ! or ?.', 'password rule names what is missing: ' + sh.querySelector('.web-msg').textContent);
+    ok(W1.E("[passwordProblem('Short1!a'), passwordProblem('Correct-horse-9'), passwordProblem('correcthorse9!')].join('|')") === 'Make it 10 characters or more.||Add a capital letter.', 'passwordProblem matches the Supabase rule');
     let reloads = 0; W1.w.webReload = () => { reloads++; };
-    passIn.value = 'correct horse battery'; btn('Create account').click(); await sleep(450);
+    passIn.value = 'Correct-horse-9'; btn('Create account').click(); await sleep(450);
     ok(reloads === 1 && sb.users.size === 1, 'account created, page reloads');
     const keep1 = storageOf(W1.w);
     ok(keep1['parlance.web.session'] && JSON.parse(keep1['parlance.v2']).langs.de.done['de-1-1'], 'session and progress kept in this browser');
@@ -1292,8 +1295,11 @@ async function laterSections(A){
     for (let i = 0; i < 80 && ![...W5.w.document.querySelectorAll('.sheet h3')].some(x => x.textContent === 'Set a new password'); i++) await sleep(25);
     const pwSheet = [...W5.w.document.querySelectorAll('.sheet')].find(s => s.querySelector('h3').textContent === 'Set a new password');
     ok(!!pwSheet && W5.E('Web.session.user.id') === uid, 'reset link signs in and asks for a new password');
-    if (pwSheet){ pwSheet.querySelector('input').value = 'a brand new password'; [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click(); await sleep(60); }
-    ok(sb.users.get(uid).password === 'a brand new password', 'new password saved');
+    if (pwSheet){ const save = () => [...pwSheet.querySelectorAll('button')].find(b => b.textContent === 'Save password').click();
+      pwSheet.querySelector('input').value = 'a brand new password'; save(); await sleep(60);
+      ok(sb.users.get(uid).password !== 'a brand new password' && W5.w.document.querySelector('.sheet'), 'a new password that breaks the rule is refused, sheet stays open');
+      pwSheet.querySelector('input').value = 'A brand new password 2!'; save(); await sleep(60); }
+    ok(sb.users.get(uid).password === 'A brand new password 2!', 'new password saved');
     ok(!W5.errors.length, 'no page errors W5 ' + JSON.stringify(W5.errors.slice(0, 3)));
     W5.dom.window.close();
     // Home Screen: iPhone Safari gets the Share tip, the installed app doesn't, Chrome's install prompt becomes a button
