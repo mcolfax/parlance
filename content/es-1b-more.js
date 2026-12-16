@@ -146,8 +146,8 @@ U('Shopping & clothes', 'A2', [
      ['la caja', 'register|checkout|cash register', 'f'], ['el cajero', 'cashier', 'm'], ['aceptar', 'to accept'], ['devolver', 'to give back|to return']],
     [['¿Puedo pagar con tarjeta?', 'Can I pay by card?|Can I pay with a card?|Can I pay with card?|May I pay by card?|May I pay with a card?|Could I pay by card?|Could I pay with a card?'],
      ['Pago en efectivo.', 'I pay in cash.|I’ll pay in cash.|I will pay in cash.|I’m paying in cash.|I am paying in cash.'],
-     ['¿Aceptan tarjetas?|¿Aceptan tarjeta?', 'Do you accept cards?|Do you accept credit cards?|Do you take cards?|Do you take credit cards?|Do you accept card?'],
-     ['Aquí está su cambio y su recibo.', 'Here is your change and your receipt.|Here’s your change and your receipt.|Here is your change and receipt.|Here’s your change and receipt.'],
+     ['¿Aceptan tarjetas?|¿Aceptan tarjeta?', 'Do you accept cards?|Do you accept credit cards?|Do you take cards?|Do you take credit cards?|Do you accept card?', 'plural'],
+     ['Aquí está su cambio y su recibo.', 'Here is your change and your receipt.|Here’s your change and your receipt.|Here is your change and receipt.|Here’s your change and receipt.', 'formal'],
      ['¿Dónde está la caja?', 'Where is the register?|Where is the checkout?|Where is the cash register?|Where’s the register?|Where’s the checkout?|Where’s the cash register?']],
     [['Pago ___ tarjeta.', 'con|a|sobre', 'I pay by card.'], ['¿Puede darme el ___? (receipt)', 'recibo|cambio|efectivo', 'Can you give me the receipt?'], ['¿Ustedes ___ tarjetas?', 'aceptan|acepta|aceptamos', 'Do you accept cards?']])
 ]),

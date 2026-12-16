@@ -6,6 +6,7 @@
         COURSE_SRC.de.push(U(title, level, [L(id, title, T(...), vocab, sentences, blanks), ...]))
         (a vocab item is [text, meaning, gender?, picture?]: the picture is a key of PICS, js/core/pics.js, and is only needed to override
          PIC_WORDS, content/pictures.js, which gives each course word its picture)
+        (a sentence is [text, meaning, you?]: you is 'formal' or 'plural' when its answers need that “you” and its English can't show it; youHint() in js/ui/runner.js says so on questions from English)
         STORIES.push(ST(id, level, title, english, scene, items))
    2. Remote content packs (written to the shared database under content/<packId>) are validated
       and merged in at runtime by assembleCourse(), so new lessons and stories reach every learner
@@ -19,11 +20,12 @@
 function U(title, level, lessons, art){ return { title, level, lessons, art: art || null }; }
 /* a tip can carry forms tables: tables = [[caption, ['column', …] or null, [['cell', …], …]], …] (conjugations, articles, endings) */
 function T(title, body, ex, tables){ return { title, body, examples: (ex || []).map(([t, e]) => ({ t, e })), tables: (tables || []).map(([cap, head, rows]) => ({ cap, head: head || null, rows })) }; }
+const YOU_KINDS = ['formal', 'plural'];   // the “you” a sentence's answers use when its English can't say so (see youHint() in js/ui/runner.js)
 function L(id, title, tip, vocab, sents, blanks){
   return {
     id, title, tip,
     vocab: vocab.map(([t, e, g, pic]) => { const ts = String(t).split('|'); return { t: ts[0], alt: ts.slice(1), e: String(e).split('|'), g: g || null, p: typeof pic === 'string' && pic ? pic.slice(0, 40) : null }; }),
-    sentences: sents.map(([t, e]) => { const ts = String(t).split('|'); return { t: ts[0], alt: ts.slice(1), e: String(e).split('|') }; }),
+    sentences: sents.map(([t, e, you]) => { const ts = String(t).split('|'); return { t: ts[0], alt: ts.slice(1), e: String(e).split('|'), ...(YOU_KINDS.includes(you) ? { you } : {}) }; }),
     blanks: blanks.map(([t, o, e]) => { const os = String(o).split('|'); return { t, a: os[0], o: os, e }; })
   };
 }

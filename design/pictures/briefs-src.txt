@@ -2299,3 +2299,41 @@ n 1 c-mind-planet hurricane | a spiral storm seen from above: swirling white arm
 - posterity | abstract
 - sustainable | abstract
 - to-preserve | abstract
+# ---- unit 47, Getting things done (release 4.57.0) ----
+n 0 b-errands lost-property-office | a wooden counter with an open cardboard box on it; an umbrella handle, one glove and a small teddy bear stick out of the box
+- description | abstract
+- finder-s-reward | abstract, would look like money
+- forgotten | abstract
+n 1 b-errands headphones | over-ear headphones: a curved band and two round ear cups with soft pads
+n 1 b-errands keyring | a metal ring holding three keys: gold, silver, and one with a red head
+- reward | abstract, would look like money
+- to-belong-to | abstract
+- to-leave-behind | abstract, would look like to-forget
+- whose | question word
+= citizens-office town-hall
+n 1 b-errands id-card | a light card with a small head-and-shoulders portrait on the left and three grey lines on the right
+- paperwork | abstract
+- proof-of-address | a document, would look like documents
+- queue-number | would look like ticket
+= registry-office town-hall
+- residence | abstract
+- forbidden | would need a sign with text
+- to-be-allowed-to | modal verb
+v 0 b-errands to-park | seen from above: a small red car backing into a space between two white lines, a blue parked car beside it
+= bank-branch bank
+- bank-statement | a sheet of numbers, would look like documents
+- bank-transfer | abstract
+= debit-card card
+- pin | digits
+v 0 b-errands to-block | the blue bank card (as in card) with a closed gold padlock over its middle
+- to-deposit | would look like money
+- customer-number | a number
+- customer-service | abstract
+= modem router
+- on-hold | abstract, would look like phone
+- operator | a person at work, would look like worker
+- outage | abstract
+- phone-queue | abstract, would look like phone
+n 1 b-errands router | a white box with two antennas on top and three small green lights on its front
+- technician | a person at work, would look like worker
+- to-restart | abstract

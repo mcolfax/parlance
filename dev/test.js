@@ -1768,6 +1768,67 @@ async function laterSections(A){
       R.w.close();
     }
   }
+
+  /* ---------- 16. which “you” (4.57.0): the formal or plural hint on questions from English ---------- */
+  {
+    const youList = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => le.sentences.map((s, i) => ({ id: le.id, lang: le.lang, i, t: s.t, alt: s.alt, e: s.e[0], you: s.you || null }))).filter(s => s.you))'));
+    // 1. L() keeps formal and plural and drops anything else
+    {
+      const r = JSON.parse(A.E('JSON.stringify(L("x-1-1", "t", T("a", "b"), [], [["Sie kommen.", "You come.", "formal"], ["Ihr kommt.", "You come.", "plural"], ["Du kommst.", "You come.", "odd"], ["Er kommt.", "He comes."]], []).sentences.map(s => s.you || null))'));
+      const noProp = A.E('!("you" in L("x-1-1", "t", T("a", "b"), [], [["Sie kommen.", "You come.", "formal"], ["Ihr kommt.", "You come.", "plural"], ["Du kommst.", "You come.", "odd"]], []).sentences[2])');
+      ok(JSON.stringify(r) === JSON.stringify(['formal', 'plural', null, null]) && noProp, 'you hints: L() keeps formal and plural and drops anything else ' + JSON.stringify(r));
+    }
+    // 2. the listed sentences carry their mark
+    {
+      const pairs = [['de-36-2', 'Könnten Sie uns bei dem Preis etwas entgegenkommen?', 'formal'], ['de-19-3', 'Wo habt ihr euch kennengelernt?', 'plural'], ['es-26-3', 'Ingrese su contraseña.', 'formal'],
+        ['es-42-3', 'Ustedes no pueden rescindir el contrato, salvo que el casero lo acepte.', 'plural'], ['it-1-2', 'Come si chiama Lei?', 'formal'], ['it-13-1', 'Vi scrivo in merito alla vostra offerta.', 'plural']];
+      const got = pairs.map(([id, t]) => A.E('(getLesson(' + JSON.stringify(id) + ').sentences.find(s => s.t === ' + JSON.stringify(t) + ') || {}).you'));
+      ok(pairs.every((p, i) => got[i] === p[2]), 'you hints: the listed sentences carry their mark ' + got.join());
+    }
+    // 3. how many
+    {
+      const n = (lang, kind) => youList.filter(s => s.lang === lang && s.you === kind).length;
+      const c = { de: [n('de', 'formal'), n('de', 'plural')], es: [n('es', 'formal'), n('es', 'plural')], it: [n('it', 'formal'), n('it', 'plural')] };
+      ok(c.de[0] >= 17 && c.de[1] >= 4 && c.es[0] >= 22 && c.es[1] >= 12 && c.it[0] >= 18 && c.it[1] >= 6, 'you hints: how many ' + JSON.stringify(c));
+    }
+    // 4. every mark is on a sentence whose English says you and that has no informal answer
+    {
+      const informal = { de: /\b(du|dich|dir|dein\w*)\b/i, es: /\b(tú|te|ti|tu|tus|contigo)\b/i, it: /\b(tu|ti|te|tuo|tua|tuoi|tue)\b/i };
+      for (const s of youList){
+        const good = ['formal', 'plural'].includes(s.you) && /\byou(r|rs|rself|rselves)?\b/i.test(s.e) && ![s.t, ...s.alt].some(x => informal[s.lang].test(x));
+        ok(good, 'you hints: every mark is on a sentence whose English says you and that has no informal answer (' + s.id + ': ' + s.t + ')');
+      }
+    }
+    // the questions are drawn on a page of their own (the suite's first page may already be closed)
+    const Y = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', filmSeen: true } } } });
+    const idxOf = (id, t) => Y.E('getLesson(' + JSON.stringify(id) + ').sentences.findIndex(s => s.t === ' + JSON.stringify(t) + ')');
+    const shown = (type, lang, id, i) => {
+      Y.E('beginSession("practice", ' + JSON.stringify(lang) + ', [makeEx(' + JSON.stringify(type) + ', getLesson(' + JSON.stringify(id) + '), "s", ' + i + ')])');
+      const exs = [...Y.w.document.querySelectorAll('.ex')], el = exs.length ? exs[exs.length - 1].querySelector('.you-hint') : null, text = el ? el.textContent : null;   // the last one: a closed run's card may still be fading out
+      Y.E('endRun()');
+      return text;
+    };
+    // 5. type-e2t shows the formal hint
+    {
+      const i = idxOf('de-36-2', 'Könnten Sie uns bei dem Preis etwas entgegenkommen?');
+      const text = i >= 0 ? shown('type-e2t', 'de', 'de-36-2', i) : null;
+      ok(text === 'Use the formal “you” (Sie).', 'you hints: type-e2t shows the formal hint ' + text);
+    }
+    // 6. bank-e2t shows the plural hint
+    {
+      const i = idxOf('es-42-3', 'Ustedes no pueden rescindir el contrato, salvo que el casero lo acepte.');
+      const text = i >= 0 ? shown('bank-e2t', 'es', 'es-42-3', i) : null;
+      ok(text === 'Here “you” means more than one person (ustedes).', 'you hints: bank-e2t shows the plural hint ' + text);
+    }
+    // 7. none from the target language or on an unmarked sentence
+    {
+      const i = idxOf('de-36-2', 'Könnten Sie uns bei dem Preis etwas entgegenkommen?');
+      const a = i >= 0 ? shown('type-t2e', 'de', 'de-36-2', i) : 'missing';
+      const b = shown('type-e2t', 'de', 'de-1-1', 0);
+      ok(a === null && b === null, 'you hints: none from the target language or on an unmarked sentence ' + a + ' / ' + b);
+    }
+    Y.w.close();
+  }
 }
 
 async function main(){
@@ -1845,7 +1906,7 @@ async function main(){
       }
     }
   }
-  ok(lessonCount === 552, 'lesson count ' + lessonCount);
+  ok(lessonCount === 564, 'lesson count ' + lessonCount);
   /* tips: a hand-cut tip (blank lines) gives one bite per paragraph, and a tip without them is cut as it always was */
   { const bodyA = 'One **alpha** idea.\n\nTwo **bravo** idea.\n\nThree **charlie** idea.\n\nFour.';
     const bs = A.E('tipBites(T("t", ' + JSON.stringify(bodyA) + ', [["alpha one", "a"], ["charlie two", "c"]], [["Plain caption", null, [["x", "**bravo**"]]]]))');
