@@ -1,7 +1,7 @@
 # Getting things done: a B1 unit for errands, and questions that say which “you”
 
 - **Cycle:** 2026-12-02
-- **Status:** building (shipping 4.57.0)
+- **Status:** shipped (4.57.0)
 - **Release:** 4.57.0 (minor: new content and a lesson feature)
 - **Base:** `main` at 10f511f (4.56.3)
 - **Proposals built:** none (no open notes or pending proposals; Matt’s approved pfmwm305wk, birds v2, is Matt-gated design work done elsewhere and is not planned here)
@@ -306,5 +306,7 @@ Done by the orchestrator (or one parlance-chores agent, haiku) after merging WP1
 
 ## Outcome
 
-- **Shipped:** | **Dropped:** | **Escalated:**
-- **Notes for the next cycle:**
+- **Shipped:** 4.57.0 on 2026-12-16 (cycle 2026-12-16): WP1 de/es/it (unit 47), WP2 (which-you hints, 79 marks + R-80), WP3 (7 pictures, 5 aliases, 25 none) | **Dropped:** none | **Escalated:** none
+- **Review:** FIX round 1 (es tip asterisks, it-47-2 *non dovere* tip, it-47-4 “He says” variants, plural-only nouns to `'pl'`, eröffnen picture off, de-47-2 “take a number”, 24 glossary entries), then SHIP. Suggestions are R-83 to R-85.
+- **Voices:** 362 lines (de 135, es 124, it 103; 8,416 characters) not recorded here (texttospeech.googleapis.com blocked by this environment’s proxy); handed to the Parlance voices task.
+- **Notes for the next cycle:** four-process `npm test` was OOM-killed even with one agent running; every run used `-- --serial` through the flock (≈10–25 min). A learner web note (fmx9a58bop3nz) is a support question about opening the Claude version, for Matt, not a build item.
