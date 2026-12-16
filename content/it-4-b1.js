@@ -44,7 +44,7 @@ U('Cooking & eating', 'B1', [
      ['il conto separato', 'separate bill|separate check', 'm'], ['ben cotto|ben cotta', 'well done|well cooked'], ['la porzione', 'portion|serving', 'f']],
     [['Sono vegetariano e non mangio carne.|Sono vegetariana e non mangio carne.', 'I am vegetarian and I don’t eat meat.|I’m vegetarian and I don’t eat meat.|I am a vegetarian and I do not eat meat.|I’m a vegetarian and I don’t eat meat.'],
      ['Siamo allergici alle noci.|Siamo allergiche alle noci.', 'We are allergic to nuts.|We’re allergic to nuts.|We are allergic to walnuts.|We’re allergic to walnuts.'],
-     ['Avete un piatto senza glutine?', 'Do you have a gluten-free dish?|Do you have a gluten-free meal?|Have you got a gluten-free dish?|Do you have something gluten-free?'],
+     ['Avete un piatto senza glutine?', 'Do you have a gluten-free dish?|Do you have a gluten-free meal?|Have you got a gluten-free dish?|Do you have something gluten-free?', 'plural'],
      ['Potrebbe togliere la cipolla, per favore?|Potresti togliere la cipolla, per favore?', 'Could you leave out the onion, please?|Could you remove the onion, please?|Could you take out the onion, please?|Could you hold the onion, please?|Would you leave out the onion, please?'],
      ['Il conto separato, per favore.', 'Separate bills, please.|A separate bill, please.|Separate checks, please.|A separate check, please.|The bill separately, please.']],
     [['Siamo ___ alle noci. (allergic)', 'allergici|allergico|allergia', 'We are allergic to nuts.'], ['Avete un piatto ___ glutine?', 'senza|con|per', 'Do you have a gluten-free dish?'], ['Potrebbe ___ la cipolla? (leave out)', 'togliere|toglie|tolto', 'Could you leave out the onion?']]),

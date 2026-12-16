@@ -408,6 +408,15 @@ function tileBoard(tokens, lang, onChange){
 /* ----- renderers ----- */
 /* the learner's bird at the foot of a teach card, with a tip in its bubble (tap it and it talks, as everywhere) */
 function teachPip(mood, say){ return h('div', { class: 'teach-pip' }, pip(mood, 64, say ? { say, lang: Run.lang } : { lang: Run.lang })); }
+/* which “you” a question from English wants, when its English can't say it (a sentence's third field: see L() in js/core/content.js) */
+const YOU_HINT = {
+  formal: { de: 'Use the formal “you” (Sie).', es: 'Use the formal “you” (usted).', it: 'Use the formal “you” (Lei).' },
+  plural: { de: 'Here “you” means more than one person (ihr).', es: 'Here “you” means more than one person (ustedes).', it: 'Here “you” means more than one person (voi).' }
+};
+function youHint(ex){
+  const t = ex.kind === 's' && ex.item && ex.item.you && YOU_HINT[ex.item.you] ? YOU_HINT[ex.item.you][ex.lang] : null;
+  return t ? h('p', { class: 'hint you-hint' }, t) : null;
+}
 const RENDER = {
   teach(ex){
     const l = ex.lesson, lang = ex.lang;
@@ -471,10 +480,10 @@ const RENDER = {
   'type-e2t'(ex, api){
     const box = answerBox(api, ex.lang, 'Type it in ' + LANGS[ex.lang].name);
     const hint = ex.item.g ? ({ de: 'Include der, die or das.', es: 'Include el, la, los or las.', it: 'Include il, lo, la, i, gli or le.' }[ex.lang]) : null;
-    return h('div', { class: 'ex' }, qLabel('Write this in ' + LANGS[ex.lang].name), h('div', { class: 'prompt en' }, ex.item.e[0]), hint ? h('p', { class: 'hint' }, hint) : null, box, charBar(box, ex.lang), hintLink(ex, ex.item.t));
+    return h('div', { class: 'ex' }, qLabel('Write this in ' + LANGS[ex.lang].name), h('div', { class: 'prompt en' }, ex.item.e[0]), hint ? h('p', { class: 'hint' }, hint) : null, youHint(ex), box, charBar(box, ex.lang), hintLink(ex, ex.item.t));
   },
   'bank-e2t'(ex, api){
-    return h('div', { class: 'ex' }, qLabel('Build it in ' + LANGS[ex.lang].name), h('div', { class: 'prompt en' }, ex.item.e[0]),
+    return h('div', { class: 'ex' }, qLabel('Build it in ' + LANGS[ex.lang].name), h('div', { class: 'prompt en' }, ex.item.e[0]), youHint(ex),
       tileBoard(ex.tiles, ex.lang, toks => { api.set(toks.join(' ')); api.ready(toks.length > 0); }));
   },
   'bank-t2e'(ex, api){
