@@ -1,7 +1,7 @@
 # Getting things done: a B1 unit for errands, and questions that say which “you”
 
 - **Cycle:** 2026-12-02
-- **Status:** building
+- **Status:** building (shipping 4.57.0)
 - **Release:** 4.57.0 (minor: new content and a lesson feature)
 - **Base:** `main` at 10f511f (4.56.3)
 - **Proposals built:** none (no open notes or pending proposals; Matt’s approved pfmwm305wk, birds v2, is Matt-gated design work done elsewhere and is not planned here)
