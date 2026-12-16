@@ -591,6 +591,13 @@ Object.assign(LESSON_GLOSS.es, {
   'secó': 'dried (from secar; se secó: dried up)', zona: 'area · zone', nivel: 'level', 'freático': 'groundwater (nivel freático: water table)', forestal: 'forest (adjective)',
   mala: 'bad (feminine)', alerta: 'alert · warning', 'meteorológica': 'weather (adjective, feminine) · meteorological', Tras: 'after', tras: 'after',
   hereden: 'inherit (subjunctive, from heredar)', sepan: 'know (subjunctive, from saber)', bosques: 'forests (plural of el bosque)', generaciones: 'generations (plural of la generación)' });
+/* unit 47 (4.57.0) */
+Object.assign(LESSON_GLOSS.es, {
+  'mío': 'mine (el mío, la mía: mine)', 'mía': 'mine (feminine)', 'míos': 'mine (plural)', 'mías': 'mine (feminine plural)', suyo: 'yours (formal) · his · hers · theirs', suya: 'yours (formal, feminine) · his · hers',
+  suyos: 'yours (formal, plural) · his · hers · theirs', tuyos: 'yours (plural)', empleado: 'clerk · employee', recibe: 'receives · gets (from recibir)', 'recibirá': 'will receive (from recibir)',
+  espere: 'wait (polite command or subjunctive, from esperar)', esperes: 'wait (subjunctive, tú form, from esperar)', esperemos: 'wait (subjunctive, nosotros form, from esperar)', esperen: 'wait (subjunctive, ustedes form, from esperar)',
+  llene: 'fill in (polite command from llenar)', 'fírmelo': 'sign it (polite command from firmar)', firmarlo: 'to sign it', 'firmándolo': 'signing it (from firmar)', hacerla: 'to do it · to make it (from hacer)',
+  'bloquéela': 'block it (polite command from bloquear)', abre: 'opens (from abrir)', abriendo: 'opening (from abrir)', reinicie: 'restart (subjunctive, from reiniciar)', reinicio: 'I restart (from reiniciar)', lenta: 'slow (feminine)' });
 Object.assign(LESSON_GLOSS.it, {
   'vecchio': 'old · oldest (più vecchio)', 'infanzia': 'childhood', 'eravamo': 'we were (from essere)', 'faceva': 'made · did (faceva caldo: it was hot; from fare)',
   'settembre': 'September', 'maggio': 'May', 'sappia': 'knows · know (subjunctive of sapere; che io sappia: as far as I know)', 'rimosso': 'repressed · removed (from rimuovere)',
