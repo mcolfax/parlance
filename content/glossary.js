@@ -611,3 +611,5 @@ Object.assign(LESSON_GLOSS.it, {
   'generazioni': 'generations (plural of la generazione)', 'future': 'future (plural feminine of futuro)', 'lasciamo': 'we leave (from lasciare)', 'eredità': 'legacy · inheritance',
   'vivano': 'live (subjunctive of vivere)', 'capissero': 'understood (imperfect subjunctive of capire)', 'natura': 'nature', 'calda': 'hot · warm (feminine of caldo)' });
 Object.assign(LESSON_GLOSS.es, { conferencia: 'conference · lecture (la conferencia de prensa: the press conference)', vocera: 'spokeswoman (el vocero: spokesman)', vocero: 'spokesman (la vocera: spokeswoman)' });
+/* unit 47 (4.57.0) */
+Object.assign(LESSON_GLOSS.it, {});
