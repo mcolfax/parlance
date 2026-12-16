@@ -576,6 +576,11 @@ Object.assign(LESSON_GLOSS.de, { "soviel": "as far as (soviel ich weiß: as far 
   "klima": "climate (das Klima)", "belastet": "burdens · strains (from belasten)", "länder": "countries (plural of das Land)", "begann": "began (from beginnen)", "küste": "coast (die Küste)",
   "möge": "may (a solemn wish; Konjunktiv I of mögen)", "generation": "generation (die Generation)", "klüger": "wiser · smarter (from klug)", "wälder": "forests (plural of der Wald)", "natur": "nature (die Natur)" });
 
+/* unit 47 (4.57.0) */
+Object.assign(LESSON_GLOSS.de, {
+  kopfhörer: 'headphones', angestellte: 'clerk · employee (der Angestellte)', wem: 'whom · to whom (dative of wer; Wem gehört …? whose is …?)',
+  füllen: 'fill (füllen Sie … aus: fill in, from ausfüllen)', bringen: 'bring (bringen Sie … mit: bring along, from mitbringen)', bleistift: 'pencil',
+  einzahlung: 'deposit (from einzahlen)', starten: 'start (neu starten: restart)', gegend: 'area · region' });
 /* units 45–46 (4.51.0) */
 Object.assign(LESSON_GLOSS.es, {
   recuerde: 'remember (subjunctive, from recordar)', aquel: 'that (over there · back then)', madre: 'mother', 'reprimí': 'I repressed (from reprimir)',
@@ -597,7 +602,8 @@ Object.assign(LESSON_GLOSS.es, {
   suyos: 'yours (formal, plural) · his · hers · theirs', tuyos: 'yours (plural)', empleado: 'clerk · employee', recibe: 'receives · gets (from recibir)', 'recibirá': 'will receive (from recibir)',
   espere: 'wait (polite command or subjunctive, from esperar)', esperes: 'wait (subjunctive, tú form, from esperar)', esperemos: 'wait (subjunctive, nosotros form, from esperar)', esperen: 'wait (subjunctive, ustedes form, from esperar)',
   llene: 'fill in (polite command from llenar)', 'fírmelo': 'sign it (polite command from firmar)', firmarlo: 'to sign it', 'firmándolo': 'signing it (from firmar)', hacerla: 'to do it · to make it (from hacer)',
-  'bloquéela': 'block it (polite command from bloquear)', abre: 'opens (from abrir)', abriendo: 'opening (from abrir)', reinicie: 'restart (subjunctive, from reiniciar)', reinicio: 'I restart (from reiniciar)', lenta: 'slow (feminine)' });
+  'bloquéela': 'block it (polite command from bloquear)', abre: 'opens (from abrir)', abriendo: 'opening (from abrir)', reinicie: 'restart (subjunctive, from reiniciar)', reinicio: 'I restart (from reiniciar)', lenta: 'slow (feminine)',
+  comprobante: 'proof · receipt (el comprobante de domicilio: proof of address)', domicilio: 'address · home', 'débito': 'debit (la tarjeta de débito: debit card)' });
 Object.assign(LESSON_GLOSS.it, {
   'vecchio': 'old · oldest (più vecchio)', 'infanzia': 'childhood', 'eravamo': 'we were (from essere)', 'faceva': 'made · did (faceva caldo: it was hot; from fare)',
   'settembre': 'September', 'maggio': 'May', 'sappia': 'knows · know (subjunctive of sapere; che io sappia: as far as I know)', 'rimosso': 'repressed · removed (from rimuovere)',
@@ -619,4 +625,7 @@ Object.assign(LESSON_GLOSS.it, {
   'vivano': 'live (subjunctive of vivere)', 'capissero': 'understood (imperfect subjunctive of capire)', 'natura': 'nature', 'calda': 'hot · warm (feminine of caldo)' });
 Object.assign(LESSON_GLOSS.es, { conferencia: 'conference · lecture (la conferencia de prensa: the press conference)', vocera: 'spokeswoman (el vocero: spokesman)', vocero: 'spokesman (la vocera: spokeswoman)' });
 /* unit 47 (4.57.0) */
-Object.assign(LESSON_GLOSS.it, {});
+Object.assign(LESSON_GLOSS.it, {
+  autobus: 'bus', impiegato: 'clerk · employee', mazzo: 'bunch (il mazzo di chiavi: keyring)', ombrello: 'umbrella', oggetto: 'object · item',
+  blocchi: 'block (polite command, from bloccare)', versamento: 'deposit (from versare)', estratto: 'extract (l’estratto conto: bank statement)', preso: 'taken (from prendere)',
+  codice: 'code · number (il codice cliente: customer number)', zona: 'area · zone', lenta: 'slow (feminine)' });
