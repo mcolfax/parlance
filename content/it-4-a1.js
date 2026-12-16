@@ -60,7 +60,7 @@ U('Questions & small talk', 'A1', [
     [['ripetere', 'to repeat'], ['lentamente', 'slowly|slow'], ['la parola', 'word', 'f'], ['scrivere', 'to write'], ['significare', 'to mean'],
      ['un po’', 'a little|a bit'], ['ancora una volta', 'once more|one more time|again'], ['aiutare', 'to help']],
     [['Scusi, non capisco.', 'Sorry, I don’t understand.|Sorry, I do not understand.|I’m sorry, I don’t understand.|Excuse me, I don’t understand.|Excuse me, I do not understand.|Pardon, I don’t understand.'],
-     ['Può ripetere, per favore?', 'Can you repeat that, please?|Could you repeat that, please?|Can you repeat it, please?|Could you repeat it, please?|Can you please repeat that?|Could you please repeat that?|Can you say that again, please?|Could you say that again, please?'],
+     ['Può ripetere, per favore?', 'Can you repeat that, please?|Could you repeat that, please?|Can you repeat it, please?|Could you repeat it, please?|Can you please repeat that?|Could you please repeat that?|Can you say that again, please?|Could you say that again, please?', 'formal'],
      ['Ancora una volta, per favore.', 'Once more, please.|One more time, please.|Again, please.|Say it again, please.'],
      ['Parlo un po’ di italiano.', 'I speak a little Italian.|I speak a bit of Italian.|I speak a little bit of Italian.'],
      ['Come si dice questo in italiano?', 'How do you say this in Italian?|How do you say that in Italian?|How would you say this in Italian?|How is this said in Italian?|How does one say this in Italian?']],
