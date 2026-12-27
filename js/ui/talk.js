@@ -36,7 +36,7 @@ function chatPrompt(sc, lang, level){
 }
 function webTalk(v, lang, lv){
   v.append(h('div', { class: 'notice' }, h('strong', null, 'The tutor runs on Claude. '), 'Open Parlance in Claude for the full thing, or pick a scene below and practice it in Claude, ChatGPT or Gemini. Lessons and reviews work here as usual.'),
-    h('div', { class: 'field' }, openInClaude()));
+    h('div', { class: 'field' }, openInClaude(), claudeHowLink()));
   const some = convoReadStories(lang).length > 0;
   v.append(h('section', { class: 'card convo-card' },
     h('h3', null, 'Practice without the tutor'),
