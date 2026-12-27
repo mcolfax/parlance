@@ -1,7 +1,7 @@
 # Consumer life: a B2 unit for life as a customer, and a clear way into Parlance in Claude
 
 - **Cycle:** 2026-12-20
-- **Status:** building
+- **Status:** shipped (4.58.0)
 - **Release:** 4.58.0 (minor: new content and a small web feature)
 - **Base:** `main` at e921fd9 (4.57.0)
 - **Proposals built:** none. Web note fmx9a58bop3nz (no proposal) is answered by WP2 and closed with `--notes` at ship. Matt’s approved pfmwm305wk (birds v2) is his own Red program with his own review gates and is not planned here.
@@ -409,5 +409,5 @@ The orchestrator does this, or one parlance-chores agent (haiku), after merging 
 
 ## Outcome
 
-- **Shipped:** — | **Dropped:** — | **Escalated:** —
-- **Notes for the next cycle:** —
+- **Shipped:** WP1 (de, es, it), WP2, WP3 in 4.58.0 on 2026-12-27 | **Dropped:** — | **Escalated:** —
+- **Notes for the next cycle:** Review FIX round 1 (es `camino` tap meaning, six doubled es-48 meanings, a lost space in caps.js), then SHIP. WP3 dropped three planned aliases (send back, rate, charge) because the picture check forbids two words in one lesson sharing a picture. Voices: 671 lines (de 234, es 226, it 211) unrecorded, because this session's proxy blocks texttospeech.googleapis.com; handed to the Parlance voices task. At ship the artifact's read mode was `owner` (link fails for everyone but Matt), which explains note fmx9a58bop3nz; only Matt can share it. Reviewer follow-ups are R-87 to R-89; R-90 from the content agents.
