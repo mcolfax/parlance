@@ -581,6 +581,11 @@ Object.assign(LESSON_GLOSS.de, {
   kopfhörer: 'headphones', angestellte: 'clerk · employee (der Angestellte)', wem: 'whom · to whom (dative of wer; Wem gehört …? whose is …?)',
   füllen: 'fill (füllen Sie … aus: fill in, from ausfüllen)', bringen: 'bring (bringen Sie … mit: bring along, from mitbringen)', bleistift: 'pencil',
   einzahlung: 'deposit (from einzahlen)', starten: 'start (neu starten: restart)', gegend: 'area · region' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.de, {
+  umgetauscht: 'exchanged (from umtauschen)', artikel: 'item · article (der Artikel)', erstattung: 'refund (die Erstattung)', wurde: 'was · became (from werden)',
+  versprochen: 'promised (from versprechen)', antwortet: 'answers · replies (from antworten)', angeboten: 'offered (from anbieten)', hält: 'lasts · holds (from halten)',
+  sodass: 'so that · with the result that', ausgezeichnet: 'excellent', abgeben: 'to drop off · to hand in', modell: 'model (das Modell)' });
 /* units 45–46 (4.51.0) */
 Object.assign(LESSON_GLOSS.es, {
   recuerde: 'remember (subjunctive, from recordar)', aquel: 'that (over there · back then)', madre: 'mother', 'reprimí': 'I repressed (from reprimir)',
