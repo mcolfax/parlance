@@ -2337,3 +2337,39 @@ v 0 b-errands to-block | the blue bank card (as in card) with a closed gold padl
 n 1 b-errands router | a white box with two antennas on top and three small green lights on its front
 - technician | a person at work, would look like worker
 - to-restart | abstract
+# ---- unit 48, Consumer life (release 4.58.0) ----
+v 1 b-consumer to-send-back | a closed cardboard box with a thick curved arrow above it pointing back to the left
+- return | would look like to-send-back (zurückschicken, regresar and restituire in the same lesson have that picture)
+= packaging package
+n 1 b-consumer price-tag {"de":["das Etikett"],"es":["la etiqueta"],"it":["il cartellino"]} | a pale tag with a round hole at one end and a loop of string through it, blank face
+- tag | its words are the split-off price-tag above
+- to-refund | would look like money
+- damaged | would look like broken
+- unused | abstract
+- to-exchange | abstract
+- to-exchange-for | abstract
+n 1 b-consumer delivery | a small delivery van in side view, with a cardboard box shape on its side panel
+n 1 b-consumer voucher | a light card with notched edges and a red ribbon tied around it in a bow
+- order | would look like package
+- replacement | abstract
+- disappointed | would look like sad
+n 1 b-consumer rating {"de":["die Bewertung"],"es":["la calificación"],"it":["la valutazione"]} | a curved row of five stars: the first four gold, the last an empty outline
+- to-rate | would look like rating (the noun in the same lesson has that picture)
+n 1 b-consumer battery | a horizontal battery shape with a small nub on the right, three of four bars filled green
+n 0 b-consumer scratch | a phone face-up with a jagged light scratch running diagonally across its dark screen
+n 1 b-consumer charger | a white wall plug with a coiled cable ending in a small connector
+= charging-cable charger
+- to-charge | would look like charger (the charger or cable in the same lesson has that picture)
+- build-quality | abstract
+- finish | abstract
+- value-for-money | abstract
+n 0 b-consumer spare-part | a grey cog wheel, a bolt and a small spring side by side
+n 1 b-consumer repair-shop | a workbench with a pegboard behind it holding a wrench, a screwdriver and pliers
+= service-center repair-shop
+= repair to-repair
+= faulty defect
+- warranty | a document, would look like documents
+- estimate | a document, would look like documents
+- valid | abstract
+- any | function word
+- any-at-all | function word

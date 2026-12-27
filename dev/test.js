@@ -1829,6 +1829,49 @@ async function laterSections(A){
     }
     Y.w.close();
   }
+
+  /* ---------- 17. Parlance in Claude, explained on the web version (4.58.0) ---------- */
+  {
+    const copied = [];
+    const early = w => Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: t => { copied.push(t); return Promise.resolve(); } } });
+    const seed = { 'parlance.v2': { settings: { onboarded: true, lang: 'es', seenVersion: '9.0.0', filmSeen: true } } };
+    const W = await makeDom({ web: fakeSupabase(new Map()), seed, early });
+    for (let i = 0; i < 100 && !W.E('AI.ready'); i++) await sleep(20);   // Talk and Me wait for tutor access to settle
+    const doc = W.w.document, url = W.E('FRIENDS.links.claude');
+    // 1. Talk on the web: the link sits under the open button
+    W.E('UI.tab = "talk"; render()'); await sleep(30);
+    const talkLink = doc.querySelector('.claude-how');
+    ok(talkLink && talkLink.textContent === 'How Parlance in Claude works' && talkLink.previousElementSibling && talkLink.previousElementSibling.getAttribute('href') === url, 'claude how: Talk on the web shows the link under Open Parlance in Claude');
+    // 2. Me on the web: tutorOptions() carries it too
+    W.E('UI.tab = "me"; render()'); await sleep(30);
+    const meLink = doc.querySelector('.ai-options .claude-how');
+    ok(!!meLink, 'claude how: Me → Tutor access on the web shows the link');
+    // 3. the sheet: title, the steps, the URL, the open link
+    if (meLink){ meLink.click(); await sleep(30); }
+    const sh = doc.querySelector('.sheet');
+    const text = sh ? sh.textContent : '';
+    ok(sh && sh.querySelector('h3').textContent === 'Parlance in Claude' && /Sign in at claude\.ai first/.test(text) && /backup code/.test(text) && sh.querySelector('.claude-how-url').textContent === url && sh.querySelector('a[href="' + url + '"]'), 'claude how: the sheet explains it and links to it');
+    // 4. Copy link copies the artifact link and closes the sheet
+    const copyBtn = sh ? [...sh.querySelectorAll('.sheet-actions button')].find(b => b.textContent === 'Copy link') : null;
+    if (copyBtn){ copyBtn.click(); await sleep(250); }
+    ok(copied.length === 1 && copied[0] === url && !doc.querySelector('.sheet-back:not(.out)'), 'claude how: Copy link copies ' + JSON.stringify(copied));
+    ok(!W.errors.length, 'claude how: no page errors ' + JSON.stringify(W.errors.slice(0, 3)));
+    W.dom.window.close();
+    // 5. the Claude version never shows it
+    const C = await makeDom({ seed });
+    for (let i = 0; i < 100 && !C.E('AI.ready'); i++) await sleep(20);
+    C.E('UI.tab = "me"; render()'); await sleep(30);
+    const inMe = !!C.w.document.querySelector('.claude-how');
+    C.E('UI.tab = "talk"; render()'); await sleep(30);
+    ok(!inMe && !C.w.document.querySelector('.claude-how'), 'claude how: not shown outside the web version');
+    C.dom.window.close();
+  }
+
+  /* ---------- 17b. no meaning lists the same English twice (R-84, 4.58.0) ---------- */
+  {
+    const dups = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => [...le.vocab, ...le.sentences].filter(x => new Set(x.e.map(s => s.trim())).size !== x.e.length).map(x => le.id + " " + x.t)))'));
+    ok(dups.length === 0, 'no meaning lists the same English twice ' + dups.slice(0, 5).join(' / '));
+  }
 }
 
 async function main(){
@@ -1906,7 +1949,7 @@ async function main(){
       }
     }
   }
-  ok(lessonCount === 564, 'lesson count ' + lessonCount);
+  ok(lessonCount === 576, 'lesson count ' + lessonCount);
   /* tips: a hand-cut tip (blank lines) gives one bite per paragraph, and a tip without them is cut as it always was */
   { const bodyA = 'One **alpha** idea.\n\nTwo **bravo** idea.\n\nThree **charlie** idea.\n\nFour.';
     const bs = A.E('tipBites(T("t", ' + JSON.stringify(bodyA) + ', [["alpha one", "a"], ["charlie two", "c"]], [["Plain caption", null, [["x", "**bravo**"]]]]))');

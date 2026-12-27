@@ -14,7 +14,7 @@ U('Questions & small talk', 'A1', [
      ['adónde', 'where to|to where'], ['cuándo', 'when'], ['por qué', 'why'], ['cómo', 'how']],
     [['¿Quién es ella?', 'Who is she?'],
      ['¿Qué quieres?', 'What do you want?|What would you like?'],
-     ['¿De dónde eres?', 'Where are you from?|Where do you come from?|Where are you from?'],
+     ['¿De dónde eres?', 'Where are you from?|Where do you come from?'],
      ['¿Adónde vas?', 'Where are you going?|Where are you going to?|Where do you go?|Where are you headed?'],
      ['¿Cuándo es tu cumpleaños?', 'When is your birthday?|When’s your birthday?'],
      ['¿Por qué estás cansado?|¿Por qué estás cansada?', 'Why are you tired?|Why are you so tired?']],

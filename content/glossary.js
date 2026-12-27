@@ -581,6 +581,11 @@ Object.assign(LESSON_GLOSS.de, {
   kopfhörer: 'headphones', angestellte: 'clerk · employee (der Angestellte)', wem: 'whom · to whom (dative of wer; Wem gehört …? whose is …?)',
   füllen: 'fill (füllen Sie … aus: fill in, from ausfüllen)', bringen: 'bring (bringen Sie … mit: bring along, from mitbringen)', bleistift: 'pencil',
   einzahlung: 'deposit (from einzahlen)', starten: 'start (neu starten: restart)', gegend: 'area · region' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.de, {
+  umgetauscht: 'exchanged (from umtauschen)', artikel: 'item · article (der Artikel)', erstattung: 'refund (die Erstattung)', wurde: 'was · became (from werden)',
+  versprochen: 'promised (from versprechen)', antwortet: 'answers · replies (from antworten)', angeboten: 'offered (from anbieten)', hält: 'lasts · holds (from halten)',
+  sodass: 'so that · with the result that', ausgezeichnet: 'excellent', abgeben: 'to drop off · to hand in', modell: 'model (das Modell)' });
 /* units 45–46 (4.51.0) */
 Object.assign(LESSON_GLOSS.es, {
   recuerde: 'remember (subjunctive, from recordar)', aquel: 'that (over there · back then)', madre: 'mother', 'reprimí': 'I repressed (from reprimir)',
@@ -604,6 +609,12 @@ Object.assign(LESSON_GLOSS.es, {
   llene: 'fill in (polite command from llenar)', 'fírmelo': 'sign it (polite command from firmar)', firmarlo: 'to sign it', 'firmándolo': 'signing it (from firmar)', hacerla: 'to do it · to make it (from hacer)',
   'bloquéela': 'block it (polite command from bloquear)', abre: 'opens (from abrir)', abriendo: 'opening (from abrir)', reinicie: 'restart (subjunctive, from reiniciar)', reinicio: 'I restart (from reiniciar)', lenta: 'slow (feminine)',
   comprobante: 'proof · receipt (el comprobante de domicilio: proof of address)', domicilio: 'address · home', 'débito': 'debit (la tarjeta de débito: debit card)' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.es, {
+  eran: 'they were (from ser)', 'sorprendió': 'surprised (from sorprender)', dijeron: 'they said · they told (from decir)', exijo: 'I demand (from exigir)', devuelvan: 'give back · return (subjunctive, from devolver)',
+  modo: 'way (de modo que: so, so that)', cargarla: 'to charge it (from cargar)', 'calidad-precio': 'value for money (la relación calidad-precio)', excelente: 'excellent', solo: 'only · just · alone',
+  camino: 'I walk (from caminar) · way (en camino: on the way)', esta: 'this (feminine)', mandarlo: 'to send it (from mandar)', dejarlo: 'to leave it · to drop it off (from dejar)', queda: 'is left · remains · fits (from quedar)',
+  ninguna: 'not any · none (feminine)', 'ningún': 'not any · no', cualesquiera: 'any (plural of cualquiera)', modelo: 'model' });
 Object.assign(LESSON_GLOSS.it, {
   'vecchio': 'old · oldest (più vecchio)', 'infanzia': 'childhood', 'eravamo': 'we were (from essere)', 'faceva': 'made · did (faceva caldo: it was hot; from fare)',
   'settembre': 'September', 'maggio': 'May', 'sappia': 'knows · know (subjunctive of sapere; che io sappia: as far as I know)', 'rimosso': 'repressed · removed (from rimuovere)',
@@ -629,3 +640,12 @@ Object.assign(LESSON_GLOSS.it, {
   autobus: 'bus', impiegato: 'clerk · employee', mazzo: 'bunch (il mazzo di chiavi: keyring)', ombrello: 'umbrella', oggetto: 'object · item',
   blocchi: 'block (polite command, from bloccare)', versamento: 'deposit (from versare)', estratto: 'extract (l’estratto conto: bank statement)', preso: 'taken (from prendere)',
   codice: 'code · number (il codice cliente: customer number)', zona: 'area · zone', lenta: 'slow (feminine)' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.it, {
+  camminare: 'to walk', possono: 'they can (from potere)', usato: 'used (from usare; mai usato: never used)', usati: 'used (from usare; mai usati: never used)', talmente: 'so · so much',
+  rimasto: 'left · stayed (from rimanere; sono rimasto sorpreso: I was surprised)', sorpreso: 'surprised', sorpresa: 'surprised (feminine) · surprise', delusa: 'disappointed (feminine)',
+  stato: 'been (from essere) · state', stata: 'been (feminine, from essere)', detta: 'said · told (feminine, from dire)',
+  promesso: 'promised (from promettere)', promessa: 'promised (feminine) · promise', promesse: 'promised (feminine plural) · promises',
+  tale: 'such', tanta: 'so much · a lot of (feminine)', tante: 'so many · a lot of (feminine plural)', graffi: 'scratches (plural of il graffio)', romperlo: 'to break it (from rompere)',
+  'qualità-prezzo': 'quality-price (il rapporto qualità-prezzo: value for money)', pezzo: 'piece · part (il pezzo di ricambio: spare part)', ricambio: 'replacement · spare (il pezzo di ricambio: spare part)',
+  gratuita: 'free · free of charge (feminine of gratuito)', schermo: 'screen', nessun: 'no · not any', nessuna: 'no · not any (feminine)', modello: 'model' });
