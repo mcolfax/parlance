@@ -604,6 +604,12 @@ Object.assign(LESSON_GLOSS.es, {
   llene: 'fill in (polite command from llenar)', 'fírmelo': 'sign it (polite command from firmar)', firmarlo: 'to sign it', 'firmándolo': 'signing it (from firmar)', hacerla: 'to do it · to make it (from hacer)',
   'bloquéela': 'block it (polite command from bloquear)', abre: 'opens (from abrir)', abriendo: 'opening (from abrir)', reinicie: 'restart (subjunctive, from reiniciar)', reinicio: 'I restart (from reiniciar)', lenta: 'slow (feminine)',
   comprobante: 'proof · receipt (el comprobante de domicilio: proof of address)', domicilio: 'address · home', 'débito': 'debit (la tarjeta de débito: debit card)' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.es, {
+  eran: 'they were (from ser)', 'sorprendió': 'surprised (from sorprender)', dijeron: 'they said · they told (from decir)', exijo: 'I demand (from exigir)', devuelvan: 'give back · return (subjunctive, from devolver)',
+  modo: 'way (de modo que: so, so that)', cargarla: 'to charge it (from cargar)', 'calidad-precio': 'value for money (la relación calidad-precio)', excelente: 'excellent', solo: 'only · just · alone',
+  camino: 'way (en camino: on the way)', esta: 'this (feminine)', mandarlo: 'to send it (from mandar)', dejarlo: 'to leave it · to drop it off (from dejar)', queda: 'is left · remains · fits (from quedar)',
+  ninguna: 'not any · none (feminine)', 'ningún': 'not any · no', cualesquiera: 'any (plural of cualquiera)', modelo: 'model' });
 Object.assign(LESSON_GLOSS.it, {
   'vecchio': 'old · oldest (più vecchio)', 'infanzia': 'childhood', 'eravamo': 'we were (from essere)', 'faceva': 'made · did (faceva caldo: it was hot; from fare)',
   'settembre': 'September', 'maggio': 'May', 'sappia': 'knows · know (subjunctive of sapere; che io sappia: as far as I know)', 'rimosso': 'repressed · removed (from rimuovere)',

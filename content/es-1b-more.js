@@ -198,7 +198,7 @@ U('Plans & invitations', 'A2', [
      ['Voy a descansar en casa.', 'I am going to rest at home.|I’m going to rest at home.|I am going to relax at home.|I’m going to relax at home.|I will rest at home.|I’ll rest at home.|I will relax at home.|I’ll relax at home.'],
      ['Vamos a visitar a mis abuelos.', 'We are going to visit my grandparents.|We’re going to visit my grandparents.|We will visit my grandparents.|We’ll visit my grandparents.'],
      ['Me gustaría ir al cine el sábado.', 'I would like to go to the movies on Saturday.|I’d like to go to the movies on Saturday.|I would like to go to the cinema on Saturday.|I’d like to go to the cinema on Saturday.|I would like to go to the movie theater on Saturday.|I’d like to go to the movie theater on Saturday.|I would like to go to the movies Saturday.|I’d like to go to the movies Saturday.'],
-     ['Tengo ganas de ir a la playa.', 'I feel like going to the beach.|I am in the mood to go to the beach.|I’m in the mood to go to the beach.|I feel like going to the beach.|I want to go to the beach.']],
+     ['Tengo ganas de ir a la playa.', 'I feel like going to the beach.|I am in the mood to go to the beach.|I’m in the mood to go to the beach.|I want to go to the beach.']],
     [['Voy ___ descansar.', 'a|de|en', 'I’m going to rest.'], ['Me ___ ir al cine.', 'gustaría|gustan|gustas', 'I’d like to go to the movies.'], ['Tengo ___ de ir a la playa.', 'ganas|ganar|ganado', 'I feel like going to the beach.']])
 ])
 );
