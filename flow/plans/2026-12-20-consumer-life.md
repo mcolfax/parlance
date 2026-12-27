@@ -1,7 +1,7 @@
 # Consumer life: a B2 unit for life as a customer, and a clear way into Parlance in Claude
 
 - **Cycle:** 2026-12-20
-- **Status:** approved
+- **Status:** building
 - **Release:** 4.58.0 (minor: new content and a small web feature)
 - **Base:** `main` at e921fd9 (4.57.0)
 - **Proposals built:** none. Web note fmx9a58bop3nz (no proposal) is answered by WP2 and closed with `--notes` at ship. Matt’s approved pfmwm305wk (birds v2) is his own Red program with his own review gates and is not planned here.
