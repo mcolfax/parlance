@@ -63,6 +63,6 @@ function tutorOptions(what, prompt){
     h('p', { class: 'small muted' }, what + ' Claude runs it inside Parlance. Your progress is separate there; use a backup code in Me to bring it over.'),
     openInClaude(),
     claudeHowLink(),
-    prompt ?h('p', { class: 'small muted' }, 'Or hand it to a chat app instead:') : null,
+    prompt ? h('p', { class: 'small muted' }, 'Or hand it to a chat app instead:') : null,
     prompt ? aiPicker(prompt) : null);
 }
