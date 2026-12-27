@@ -629,3 +629,12 @@ Object.assign(LESSON_GLOSS.it, {
   autobus: 'bus', impiegato: 'clerk · employee', mazzo: 'bunch (il mazzo di chiavi: keyring)', ombrello: 'umbrella', oggetto: 'object · item',
   blocchi: 'block (polite command, from bloccare)', versamento: 'deposit (from versare)', estratto: 'extract (l’estratto conto: bank statement)', preso: 'taken (from prendere)',
   codice: 'code · number (il codice cliente: customer number)', zona: 'area · zone', lenta: 'slow (feminine)' });
+/* unit 48 (4.58.0) */
+Object.assign(LESSON_GLOSS.it, {
+  camminare: 'to walk', possono: 'they can (from potere)', usato: 'used (from usare; mai usato: never used)', usati: 'used (from usare; mai usati: never used)', talmente: 'so · so much',
+  rimasto: 'left · stayed (from rimanere; sono rimasto sorpreso: I was surprised)', sorpreso: 'surprised', sorpresa: 'surprised (feminine) · surprise', delusa: 'disappointed (feminine)',
+  stato: 'been (from essere) · state', stata: 'been (feminine, from essere)', detta: 'said · told (feminine, from dire)',
+  promesso: 'promised (from promettere)', promessa: 'promised (feminine) · promise', promesse: 'promised (feminine plural) · promises',
+  tale: 'such', tanta: 'so much · a lot of (feminine)', tante: 'so many · a lot of (feminine plural)', graffi: 'scratches (plural of il graffio)', romperlo: 'to break it (from rompere)',
+  'qualità-prezzo': 'quality-price (il rapporto qualità-prezzo: value for money)', pezzo: 'piece · part (il pezzo di ricambio: spare part)', ricambio: 'replacement · spare (il pezzo di ricambio: spare part)',
+  gratuita: 'free · free of charge (feminine of gratuito)', schermo: 'screen', nessun: 'no · not any', nessuna: 'no · not any (feminine)', modello: 'model' });
