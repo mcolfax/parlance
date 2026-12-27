@@ -1866,6 +1866,12 @@ async function laterSections(A){
     ok(!inMe && !C.w.document.querySelector('.claude-how'), 'claude how: not shown outside the web version');
     C.dom.window.close();
   }
+
+  /* ---------- 17b. no meaning lists the same English twice (R-84, 4.58.0) ---------- */
+  {
+    const dups = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => [...le.vocab, ...le.sentences].filter(x => new Set(x.e.map(s => s.trim())).size !== x.e.length).map(x => le.id + " " + x.t)))'));
+    ok(dups.length === 0, 'no meaning lists the same English twice ' + dups.slice(0, 5).join(' / '));
+  }
 }
 
 async function main(){
@@ -1943,7 +1949,7 @@ async function main(){
       }
     }
   }
-  ok(lessonCount === 564, 'lesson count ' + lessonCount);
+  ok(lessonCount === 576, 'lesson count ' + lessonCount);
   /* tips: a hand-cut tip (blank lines) gives one bite per paragraph, and a tip without them is cut as it always was */
   { const bodyA = 'One **alpha** idea.\n\nTwo **bravo** idea.\n\nThree **charlie** idea.\n\nFour.';
     const bs = A.E('tipBites(T("t", ' + JSON.stringify(bodyA) + ', [["alpha one", "a"], ["charlie two", "c"]], [["Plain caption", null, [["x", "**bravo**"]]]]))');
