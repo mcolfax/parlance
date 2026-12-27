@@ -40,11 +40,29 @@ function aiPicker(prompt){
 }
 /* The full tutor lives in Parlance on Claude. A plain link to it, for the web version. */
 function openInClaude(label){ return h('a', { class: 'btn btn-primary btn-sm', href: FRIENDS.links.claude, target: '_blank', rel: 'noopener' }, label || 'Open Parlance in Claude'); }
+/* What Parlance in Claude is and how to open it, for web learners who can't get the link to load (note fmx9a58bop3nz). */
+const CLAUDE_HOW = [
+  'It’s the same course, running inside Claude, with a tutor: Talk with the cast, lessons on demand, and Claude checking your typed answers.',
+  'You need a Claude account. Sign in at claude.ai first, then open the link. It opens on claude.ai, in your browser.',
+  'If it doesn’t load, copy the link below and paste it into the address bar of the browser where you’re signed in to claude.ai.',
+  'The tutor runs on your own Claude account, so each conversation counts toward your Claude usage.',
+  'Your progress there starts separately. To bring it along, copy your backup code here in Me, then paste it into Me → Restore in Claude.'
+];
+function openClaudeHow(){
+  sheet('Parlance in Claude', h('div', { class: 'field claude-how-body' },
+    CLAUDE_HOW.map(t => h('p', { class: 'small' }, t)),
+    h('p', { class: 'small muted claude-how-url' }, FRIENDS.links.claude),
+    openInClaude()),
+    [{ label: 'Copy link', run: () => { copyThen(FRIENDS.links.claude, 'Link copied. Paste it into your browser while you’re signed in to claude.ai.'); } },
+     { label: 'Close' }]);
+}
+function claudeHowLink(){ return h('button', { class: 'linkish small claude-how', type: 'button', onclick: () => openClaudeHow() }, 'How Parlance in Claude works'); }
 /* What to show where the tutor is missing on the web version: the way into Claude, plus a prompt for any chat app. */
 function tutorOptions(what, prompt){
   return h('div', { class: 'ai-options' },
     h('p', { class: 'small muted' }, what + ' Claude runs it inside Parlance. Your progress is separate there; use a backup code in Me to bring it over.'),
     openInClaude(),
-    prompt ? h('p', { class: 'small muted' }, 'Or hand it to a chat app instead:') : null,
+    claudeHowLink(),
+    prompt ?h('p', { class: 'small muted' }, 'Or hand it to a chat app instead:') : null,
     prompt ? aiPicker(prompt) : null);
 }
