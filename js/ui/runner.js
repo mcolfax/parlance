@@ -10,12 +10,44 @@ function runHead(title){
 }
 /* the lesson's words and their meanings, one tap away while the exercises run */
 function wordRows(l, lang, only){ return h('div', { class: 'wordlist' }, l.vocab.filter((v, i) => !only || only.has(i)).map(v => h('div', { class: 'wl-row' }, h('div', { class: 't' }, itemText(v, lang)), h('div', { class: 'e' }, v.e.slice(0, 2).join(', ')), speakBtn(v.t, lang)))); }
-/* conjugation, article and ending tables from a lesson's tip */
+/* conjugation, article and ending tables from a lesson's tip; fitTables() fits them to the card once it is drawn */
+function formsGrid(t, cols){
+  const cell = (tag, x) => h(tag, { html: rich(x == null ? '' : x) });
+  const pick = r => cols ? [r[0], ...cols.map(i => r[i])] : r;   // cols: which of the other columns this part shows
+  return h('div', { class: 'forms-scroll' }, h('table', null, t.head ? h('thead', null, h('tr', null, pick(t.head).map(x => cell('th', x)))) : null,
+    h('tbody', null, t.rows.map(r => h('tr', null, pick(r).map((x, i) => cell(i === 0 && !t.head ? 'th' : 'td', x)))))));
+}
 function formsTable(t){
-  const cell = (tag, x) => h(tag, { html: rich(x) });
-  return h('div', { class: 'forms' }, t.cap ? h('div', { class: 'forms-cap' }, t.cap.replace(/\*\*/g, '')) : null,
-    h('div', { class: 'forms-scroll' }, h('table', null, t.head ? h('thead', null, h('tr', null, t.head.map(x => cell('th', x)))) : null,
-      h('tbody', null, t.rows.map(r => h('tr', null, r.map((x, i) => cell(i === 0 && !t.head ? 'th' : 'td', x))))))));
+  const el = h('div', { class: 'forms' }, t.cap ? h('div', { class: 'forms-cap' }, t.cap.replace(/\*\*/g, '')) : null, formsGrid(t));
+  el._t = t;
+  return el;
+}
+/* the columns after the first (1 … n-1) in runs of `per` */
+function tableParts(n, per){ const out = []; for (let i = 1; i < n; i += per) out.push(Array.from({ length: Math.min(per, n - i) }, (_, k) => i + k)); return out; }
+function tableOver(el){ return el.scrollWidth - el.clientWidth; }
+/* A table wider than its card first sets tighter (.tight: a smaller type, less padding). If it still doesn't fit, it splits
+   (.split) into parts that each repeat the first column, with as many of the other columns as fit, so no column is ever cut
+   off at 360–412px. A two-column table can't split and keeps its sideways scroll. Safe to call again (fonts arriving, a resize):
+   it starts from the whole table each time. `over` is how many pixels an element is too wide (tests pass their own). */
+function fitTables(root, over = tableOver){
+  for (const box of root.querySelectorAll('.forms')){
+    const t = box._t; if (!t) continue;
+    box.classList.remove('tight', 'split');
+    box.querySelectorAll('.forms-scroll').forEach(s => s.remove());
+    box.append(formsGrid(t));
+    if (over(box.lastChild) <= 1) continue;
+    box.classList.add('tight');
+    if (over(box.lastChild) <= 1) continue;
+    const n = Math.max(t.head ? t.head.length : 0, ...t.rows.map(r => r.length));
+    if (n < 3) continue;
+    for (let per = n - 2; per >= 1; per--){
+      box.querySelectorAll('.forms-scroll').forEach(s => s.remove());
+      const parts = tableParts(n, per).map(cols => formsGrid(t, cols));
+      box.append(...parts);
+      if (per === 1 || parts.every(p => over(p) <= 1)) break;
+    }
+    box.classList.add('split');
+  }
 }
 /* the forms and extra words this lesson's sentences use that earlier lessons haven't shown */
 function formRows(list, lang){
@@ -185,6 +217,8 @@ function nextEx(){
   swapBody(node);
   OV.foot.className = 'ov-foot';
   if (ex.type === 'teach'){
+    fitTables(OV.bodyIn);
+    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (Run.cur === ex && OV.bodyIn) fitTables(OV.bodyIn); });
     OV.checkBtn = null; Run.canCheck = false;
     OV.footIn.replaceChildren(h('button', { class: 'btn btn-primary btn-wide', type: 'button', onclick: () => { clearTimeout(Run.sayTimer); speakStop(); sfx('select'); Run.pos++; nextEx(); } }, 'Continue'));
     return;
@@ -780,3 +814,6 @@ function confetti(host, count){
   requestAnimationFrame(frame);
 }
 
+/* a turned phone or a resized window fits the tables on the card again */
+let fitTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (Run.active && Run.cur && Run.cur.type === 'teach' && OV.bodyIn) fitTables(OV.bodyIn); }, 150); });

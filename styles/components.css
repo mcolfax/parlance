@@ -206,6 +206,11 @@ li.locked .st-title{color:var(--muted)}
 .forms thead th{font-size:13px;color:var(--muted);border-top:0}
 .forms tbody th{color:var(--muted);font-weight:600}
 .forms td b,.forms th b{color:var(--line-text)}
+.forms th:last-child,.forms td:last-child{padding-right:0}
+.forms.tight table{font:var(--type-small)}
+.forms.tight th,.forms.tight td{padding:5px 8px 5px 0}
+.forms.tight th:last-child,.forms.tight td:last-child{padding-right:0}
+.forms.split .forms-scroll+.forms-scroll{margin-top:6px}
 .form-cap{font-size:15px}
 .form-prompt{font-size:34px}
 .form-prompt.framed{font-size:28px;line-height:1.5}
