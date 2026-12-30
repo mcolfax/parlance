@@ -1872,6 +1872,59 @@ async function laterSections(A){
     const dups = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => [...le.vocab, ...le.sentences].filter(x => new Set(x.e.map(s => s.trim())).size !== x.e.length).map(x => le.id + " " + x.t)))'));
     ok(dups.length === 0, 'no meaning lists the same English twice ' + dups.slice(0, 5).join(' / '));
   }
+
+  /* ---------- 17c. no meaning repeats an earlier “to …” meaning without the “to” (R-87, 4.59.0) ---------- */
+  {
+    const bare = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => [...le.vocab, ...le.sentences].filter(x => { const e = x.e.map(s => s.trim().toLowerCase()); return e.some((s, i) => e.slice(0, i).some(p => p.startsWith("to ") && p.slice(3) === s)); }).map(x => le.id + " " + x.t)))'));
+    ok(bare.length === 0, 'no meaning repeats an earlier “to …” meaning without the “to” ' + bare.slice(0, 5).join(' / '));
+  }
+
+  /* ---------- 18. tables in tips fit the card (4.59.0) ---------- */
+  {
+    const F = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', filmSeen: true } } } });
+    const r = JSON.parse(F.E(`JSON.stringify((() => {
+      const t = { cap: 'Test', head: ['', 'hablar', 'comer', 'vivir'], rows: [['yo', 'hablo', 'como', 'vivo'], ['tú', 'hablas', 'comes', 'vives']] };
+      const cols = el => el.querySelector('tr').children.length;
+      const run = (tt, over) => {
+        const host = document.createElement('div'); document.body.append(host);
+        const box = formsTable(tt); host.append(box); fitTables(host, over);
+        const parts = [...box.querySelectorAll('.forms-scroll')];
+        const out = { tight: box.classList.contains('tight'), split: box.classList.contains('split'), parts: parts.length,
+          heads: parts.map(s => [...s.querySelectorAll('thead th')].map(x => x.textContent).join('/')),
+          firsts: [...box.querySelectorAll('tbody tr')].map(tr => tr.children[0].tagName + ':' + tr.children[0].textContent),
+          cells: box.querySelectorAll('tbody td, tbody th').length };
+        fitTables(host, over); out.again = box.querySelectorAll('.forms-scroll').length;
+        host.remove(); return out;
+      };
+      return {
+        parts: [tableParts(4, 2), tableParts(4, 1), tableParts(3, 1)],
+        fits: run(t, () => 0),
+        tight: run(t, el => el.closest('.forms').classList.contains('tight') ? 0 : 30),
+        split: run(t, el => cols(el) > 3 ? 40 : 0),
+        one: run(t, el => cols(el) > 2 ? 40 : 0),
+        two: run({ cap: 'Two', head: ['English', 'German'], rows: [['a', 'b']] }, () => 50),
+        noHead: run({ cap: null, head: null, rows: [['yo', 'a', 'b', 'c']] }, el => cols(el) > 3 ? 40 : 0)
+      };
+    })())`));
+    ok(JSON.stringify(r.parts) === '[[[1,2],[3]],[[1],[2],[3]],[[1],[2]]]', 'tables fit: the other columns split into runs ' + JSON.stringify(r.parts));
+    ok(!r.fits.tight && !r.fits.split && r.fits.parts === 1, 'tables fit: a table that fits is left whole ' + JSON.stringify(r.fits));
+    ok(r.tight.tight && !r.tight.split && r.tight.parts === 1, 'tables fit: a little too wide sets tighter, in one piece ' + JSON.stringify(r.tight));
+    ok(r.split.split && r.split.parts === 2 && r.split.heads.join('|') === '/hablar/comer|/vivir' && r.split.firsts.join() === 'TD:yo,TD:tú,TD:yo,TD:tú' && r.split.again === 2, 'tables fit: too wide splits into parts that repeat the first column, the same on a second call ' + JSON.stringify(r.split));
+    ok(r.one.parts === 3 && r.one.heads.join('|') === '/hablar|/comer|/vivir' && r.one.cells === 12, 'tables fit: one column a part when two don’t fit, and every cell is still shown ' + JSON.stringify(r.one));
+    ok(r.two.tight && !r.two.split && r.two.parts === 1, 'tables fit: a two-column table stays whole and keeps its scroll ' + JSON.stringify(r.two));
+    ok(r.noHead.parts === 2 && r.noHead.firsts.join() === 'TH:yo,TH:yo', 'tables fit: a table without a head splits too, its first column still a row label ' + JSON.stringify(r.noHead));
+    // a real concept card: the table is drawn through formsTable() and keeps all its cells
+    const card = JSON.parse(F.E(`JSON.stringify((() => {
+      startLesson('de-48-1'); Run.started = true; Run.queue = buildLesson(Run.lesson);
+      Run.pos = Run.queue.findIndex(e => e.type === 'teach' && e.bite && e.bite.tables && e.bite.tables.length); runHead(); nextEx();
+      const box = OV.bodyIn.querySelector('.forms');
+      const res = { has: !!(box && box._t), parts: box ? box.querySelectorAll('.forms-scroll').length : 0, cells: box ? box.querySelectorAll('th, td').length : 0 };
+      endRun(); return res;
+    })())`));
+    ok(card.has && card.parts === 1 && card.cells === 12, 'tables fit: a concept card draws its table through formsTable() ' + JSON.stringify(card));
+    ok(!F.errors.length, 'tables fit: no page errors ' + JSON.stringify(F.errors.slice(0, 3)));
+    F.dom.window.close();
+  }
 }
 
 async function main(){
@@ -1949,7 +2002,7 @@ async function main(){
       }
     }
   }
-  ok(lessonCount === 576, 'lesson count ' + lessonCount);
+  ok(lessonCount === 588, 'lesson count ' + lessonCount);
   /* tips: a hand-cut tip (blank lines) gives one bite per paragraph, and a tip without them is cut as it always was */
   { const bodyA = 'One **alpha** idea.\n\nTwo **bravo** idea.\n\nThree **charlie** idea.\n\nFour.';
     const bs = A.E('tipBites(T("t", ' + JSON.stringify(bodyA) + ', [["alpha one", "a"], ["charlie two", "c"]], [["Plain caption", null, [["x", "**bravo**"]]]]))');

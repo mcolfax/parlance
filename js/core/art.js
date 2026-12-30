@@ -270,6 +270,7 @@ const UNIT_ART = {
   'Climate & the planet': '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.4 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.4-3.5-8.5s1.1-6.1 3.5-8.5z"/>',
   'Getting things done': '<path d="M9 4.5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="3" rx="1"/><path d="M8.5 13l2.5 2.5 4.5-5"/>',
   'Consumer life': '<path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/><path d="M15 14.5H9.5M11.5 12.2l-2.3 2.3 2.3 2.3"/>',
+  'Conflict & making up': '<path d="M3.5 5h9a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H8.5l-3 2.5v-2.5h-2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M16.5 9.5h3a2 2 0 0 1 2 2V16a2 2 0 0 1-2 2h-1v2.5l-3-2.5H12a2 2 0 0 1-2-2v-1"/><path d="M15.8 15.6s-1.7-1-1.7-2.2a.9.9 0 0 1 1.7-.5.9.9 0 0 1 1.7.5c0 1.2-1.7 2.2-1.7 2.2z"/>',
 };
 function unitSign(title, size){
   const p = UNIT_ART[title] || UNIT_ART['Telling stories'];

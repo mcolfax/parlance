@@ -1,7 +1,7 @@
 # Clearing the air: a C1 unit for hard conversations, and tip tables that fit the phone
 
 - **Cycle:** 2026-12-30
-- **Status:** approved
+- **Status:** building
 - **Release:** 4.59.0 (minor: new content and a layout fix)
 - **Base:** `main` at 15a5190 (4.58.0)
 - **Proposals built:** none. There are no open learner notes and no pending proposals. Matt’s approved pfmwm305wk (birds v2) is his own Red program with its own review gates, so it isn’t planned here.
