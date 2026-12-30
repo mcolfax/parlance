@@ -1873,6 +1873,12 @@ async function laterSections(A){
     ok(dups.length === 0, 'no meaning lists the same English twice ' + dups.slice(0, 5).join(' / '));
   }
 
+  /* ---------- 17c. no meaning repeats an earlier “to …” meaning without the “to” (R-87, 4.59.0) ---------- */
+  {
+    const bare = JSON.parse(A.E('JSON.stringify(LANG_IDS.flatMap(l => COURSE[l].units.flatMap(u => u.lessons)).flatMap(le => [...le.vocab, ...le.sentences].filter(x => { const e = x.e.map(s => s.trim().toLowerCase()); return e.some((s, i) => e.slice(0, i).some(p => p.startsWith("to ") && p.slice(3) === s)); }).map(x => le.id + " " + x.t)))'));
+    ok(bare.length === 0, 'no meaning repeats an earlier “to …” meaning without the “to” ' + bare.slice(0, 5).join(' / '));
+  }
+
   /* ---------- 18. tables in tips fit the card (4.59.0) ---------- */
   {
     const F = await makeDom({ seed: { 'parlance.v2': { settings: { onboarded: true, lang: 'de', seenVersion: '9.0.0', filmSeen: true } } } });
@@ -1996,7 +2002,7 @@ async function main(){
       }
     }
   }
-  ok(lessonCount === 576, 'lesson count ' + lessonCount);
+  ok(lessonCount === 588, 'lesson count ' + lessonCount);
   /* tips: a hand-cut tip (blank lines) gives one bite per paragraph, and a tip without them is cut as it always was */
   { const bodyA = 'One **alpha** idea.\n\nTwo **bravo** idea.\n\nThree **charlie** idea.\n\nFour.';
     const bs = A.E('tipBites(T("t", ' + JSON.stringify(bodyA) + ', [["alpha one", "a"], ["charlie two", "c"]], [["Plain caption", null, [["x", "**bravo**"]]]]))');

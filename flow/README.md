@@ -24,7 +24,7 @@ Failures loop back to the agent that owns the file, at most twice; then the pack
 ## The safety net
 
 - **[POLICY.md](POLICY.md)** says what the flow may approve itself (Green, Amber) and what only Matt decides (Red: money, anything that could lose progress, accounts and privacy, the look and the birds, taking features away, the automation itself).
-- **`node dev/flow.js guard`** checks every release against `main` mechanically: lesson and story ids that disappeared, review-card keys that would be orphaned, the languages' shape, the storage key and schema migrations, protected files, new outside hosts, literal colors, Spain-only Spanish, straight apostrophes, version and release notes, Recraft spend. STOP means Matt decides; FIX means the builder fixes it first.
+- **`node dev/flow.js guard`** checks every release against `main` mechanically: lesson and story ids that disappeared, review-card keys that would be orphaned, the languages' shape, the storage key and schema migrations, protected files, new outside hosts, literal colors, Spain-only Spanish, straight apostrophes, version and release notes, tap meanings of words already in the course that changed, Recraft spend. STOP means Matt decides; FIX means the builder fixes it first.
 - `npm test` must end with `FAIL 0`, and an Opus reviewer that didn't build anything must say SHIP.
 - Undo: `git revert` on `main`, bump the patch version, republish, set `latest` (POLICY.md, "Undoing a release").
 

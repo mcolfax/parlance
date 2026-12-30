@@ -586,6 +586,8 @@ Object.assign(LESSON_GLOSS.de, {
   umgetauscht: 'exchanged (from umtauschen)', artikel: 'item · article (der Artikel)', erstattung: 'refund (die Erstattung)', wurde: 'was · became (from werden)',
   versprochen: 'promised (from versprechen)', antwortet: 'answers · replies (from antworten)', angeboten: 'offered (from anbieten)', hält: 'lasts · holds (from halten)',
   sodass: 'so that · with the result that', ausgezeichnet: 'excellent', abgeben: 'to drop off · to hand in', modell: 'model (das Modell)' });
+/* unit 49 (4.59.0): vocabulary wins over LESSON_GLOSS, so a second sense the new word would drop goes in COMMON_GLOSS */
+Object.assign(COMMON_GLOSS.de, { ehrlich: 'honest (ehrlich gesagt: to be honest)' });
 /* units 45–46 (4.51.0) */
 Object.assign(LESSON_GLOSS.es, {
   recuerde: 'remember (subjunctive, from recordar)', aquel: 'that (over there · back then)', madre: 'mother', 'reprimí': 'I repressed (from reprimir)',
@@ -654,4 +656,6 @@ Object.assign(LESSON_GLOSS.it, {
   sentire: 'to hear · to feel (farsi sentire: to get in touch)', saremmo: 'we would be (from essere)', scusato: 'apologized (from scusarsi)', pace: 'peace (fare pace: to make up)',
   offesa: 'offended (feminine of offeso) · offence', saprei: 'I would know (from sapere)', porre: 'to put · to set', saper: 'to know how (short form of sapere)', comportamento: 'behavior · behaviour',
   dovesse: 'should (se dovesse: if he or she should)', dovessi: 'should (se dovessi: if you should)', avvisami: 'let me know (from avvisare)', immischiarmi: 'to interfere · to get involved (from immischiarsi)',
-  sii: 'be (informal command of essere)', amicizia: 'friendship', lascino: 'leave (subjunctive of lasciare; si lascino: they break up)' });
+  sii: 'be (informal command of essere)', amicizia: 'friendship', lascino: 'leave (subjunctive of lasciare; si lascino: they break up)',
+  lasciami: 'let me (from lasciare)', chiamami: 'call me (from chiamare)', perdono: 'they lose (si perdono: they get lost) · I forgive' });
+Object.assign(COMMON_GLOSS.it, { torto: 'wrong · fault (avere torto: to be wrong)' });
