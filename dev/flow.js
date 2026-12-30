@@ -70,6 +70,28 @@ async function loadApp(root, fn){
   try { return await fn(dom.window.__parlance, dom.window); } finally { dom.window.close(); }
 }
 
+/* every word a learner can tap in the built-in course (lesson sentences, blanks with their right option, tip examples, story
+   lines) and the meaning the popover shows for it: { de: { '<normalized word>': { w, val, at } } }, at = the first place it is used (R-88) */
+function tapMeanings(w){
+  try {
+    return w.eval(`(() => {
+      const out = {};
+      for (const lang of LANG_IDS){
+        const m = {};
+        const add = (text, at) => { for (const part of String(text).split(/\\s+/)){ const core = coreWord(part); if (!/\\p{L}/u.test(core)) continue; const k = norm(core, lang); if (!k || m[k]) continue; const g = glossLookup(core, lang); m[k] = { w: core, val: g ? g.val : null, at }; } };
+        for (const l of COURSE[lang].units.flatMap(u => u.lessons)){
+          for (const s of l.sentences) add(s.t, l.id);
+          for (const b of l.blanks) add(b.t.replace(/\\s*\\([^)]*\\)\\s*$/, '').replace('___', b.o[0]), l.id);
+          for (const x of (l.tip && l.tip.examples) || []) add(x.t, l.id);
+        }
+        for (const st of STORIES.filter(s => s.lang === lang)) for (const it of st.items) if (it.t) add(it.t, st.id);
+        out[lang] = m;
+      }
+      return out;
+    })()`);
+  } catch (e) { return null; }
+}
+
 /* everything the guard and the snapshot compare, read from a loaded app */
 function facts(P, w){
   const E = s => { try { return w.eval(s); } catch (e) { return undefined; } };
@@ -91,6 +113,7 @@ function facts(P, w){
       storiesWithScene: stories.filter(s => out.scenes.includes(s.id)).length, words, pictured, nextUnit: unitMax + 1, nextStory: storyMax + 1 };
   }
   out.storyIds = P.STORIES.map(s => s.id);
+  out.taps = tapMeanings(w);
   return out;
 }
 
@@ -176,6 +199,7 @@ async function guard(){
   const baseRef = opt('--base') || 'origin/main';
   let base; try { base = git('merge-base', 'HEAD', baseRef).trim(); } catch (e) { base = git('rev-parse', baseRef).trim(); }
   const found = { stop: [], fix: [], note: [] };
+  const tapChanges = [];
   const add = (k, msg) => { if (!found[k].includes(msg)) found[k].push(msg); };
 
   const tracked = git('diff', '--name-status', base).trim().split('\n').filter(Boolean).map(l => { const p = l.split('\t'); return { st: p[0][0], file: p[p.length - 1], from: p[1] }; });
@@ -272,6 +296,11 @@ async function guard(){
     const goneT = a.types.filter(t => !b.types.includes(t)), newT = b.types.filter(t => !a.types.includes(t));
     if (goneT.length) add('stop', 'Exercise types were removed: ' + goneT.join(', ') + ' (learners’ saved lessons may hold them).');
     if (newT.length) add('note', 'New exercise types: ' + newT.join(', ') + '. Check each has tests, works with no tutor and no microphone, and at 412px.');
+    if (a.taps && b.taps) for (const lang of Object.keys(a.taps)) for (const [k, x] of Object.entries(a.taps[lang])){
+      const y = (b.taps[lang] || {})[k];
+      if (y && x.val !== null && y.val !== x.val) tapChanges.push(lang + ' “' + x.w + '” (' + x.at + '): “' + x.val + '” → ' + (y.val === null ? 'no meaning' : '“' + y.val + '”'));
+    }
+    if (tapChanges.length) add('note', tapChanges.length + ' tap meaning(s) of words already in the course changed; check each still fits where it is used: ' + tapChanges.slice(0, 8).join('; ') + (tapChanges.length > 8 ? ' …' : '') + (has('--json') ? '' : ' (the full list is in --json as "taps")') + '.');
     if (b.version !== a.version){
       if (b.releaseTop !== b.version) add('fix', 'APP_VERSION is ' + b.version + ' but the newest RELEASES entry is ' + b.releaseTop + '.');
       const [x, y] = [a.version, b.version].map(v => v.split('.').map(Number));
@@ -283,7 +312,7 @@ async function guard(){
   } finally { if (dir) fs.rmSync(dir, { recursive: true, force: true }); }
 
   const size = (() => { try { return git('diff', '--shortstat', base).trim(); } catch (e) { return ''; } })();
-  const result = { base, files: files.length, size, ...found };
+  const result = { base, files: files.length, size, ...found, taps: tapChanges };
   if (has('--json')) console.log(JSON.stringify(result, null, 2));
   else {
     console.log('Guard: ' + files.length + ' file(s) changed since ' + base.slice(0, 7) + (size ? ' (' + size + ')' : ''));
