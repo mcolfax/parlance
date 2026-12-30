@@ -1,7 +1,7 @@
 # Clearing the air: a C1 unit for hard conversations, and tip tables that fit the phone
 
 - **Cycle:** 2026-12-30
-- **Status:** building
+- **Status:** shipped (4.59.0)
 - **Release:** 4.59.0 (minor: new content and a layout fix)
 - **Base:** `main` at 15a5190 (4.58.0)
 - **Proposals built:** none. There are no open learner notes and no pending proposals. Matt’s approved pfmwm305wk (birds v2) is his own Red program with its own review gates, so it isn’t planned here.
@@ -605,5 +605,5 @@ The orchestrator does this, or one parlance-chores agent (haiku), after merging 
 
 ## Outcome
 
-- **Shipped:** — | **Dropped:** — | **Escalated:** —
-- **Notes for the next cycle:** —
+- **Shipped:** 4.59.0 on 2026-12-30: WP1 (unit 49 in de, es, it, with R-87 and R-89), WP2 (tables fit at 412/360: measure.js 0 and 0; guard tap-meaning NOTE), WP3 (2 drawn, 5 aliased) | **Dropped:** — | **Escalated:** —
+- **Notes for the next cycle:** reviewer FIX round 1 (es-49-1 blank options `hasta|mientras|desde`, es-49-4 hint `(should he)`), then SHIP. Integration kept older senses with `COMMON_GLOSS` de `ehrlich`, it `torto`, gave it `perdono` both senses, and added unit-49 keys it `lasciami`, `chiamami`; it `dalle` is R-95. Voices: 964 lines waiting (de 316, es 330, it 318; about 560 of them from earlier releases), handed to the Parlance voices task: the TTS host is blocked here. Roadmap: R-94 to R-96 from review; R-93 (C2 unit 50) is the obvious next content.
