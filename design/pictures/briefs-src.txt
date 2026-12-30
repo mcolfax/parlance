@@ -2373,3 +2373,34 @@ n 1 b-consumer repair-shop | a workbench with a pegboard behind it holding a wre
 - valid | abstract
 - any | function word
 - any-at-all | function word
+# ---- unit 49, Conflict & making up (release 4.59.0) ----
+- to-clear-the-air | abstract
+- hurt | would look like sad
+v 0 c-conflict to-sulk | a round face with a pushed-out lower lip, lowered brows and eyes looking away to one side, arms folded below it
+= silent-treatment to-sulk
+- resentful | abstract
+- to-get-in-touch | abstract
+- conciliatory | abstract
+- remorse | abstract
+- stubborn | abstract adjective
+- blame | abstract
+- offended | would look like angry
+- to-forgive | abstract
+- to-make-amends | abstract
+- boundary | abstract
+- to-respect | abstract
+- to-interrupt | abstract
+v 0 c-conflict to-shout | a round face in profile with its mouth wide open and three short bold lines bursting out from the mouth
+= to-shout-at to-shout
+- to-put-up-with | abstract
+- disrespect | abstract
+- overbearing | abstract
+- rude | abstract
+- to-turn-down | abstract
+- piece-of-advice | abstract, like advice
+- honest | abstract adjective
+= friendship friends
+= jealousy jealous
+= to-break-up-with to-break-up
+- to-interfere | abstract
+- support | abstract
