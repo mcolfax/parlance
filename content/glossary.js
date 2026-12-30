@@ -649,3 +649,9 @@ Object.assign(LESSON_GLOSS.it, {
   tale: 'such', tanta: 'so much · a lot of (feminine)', tante: 'so many · a lot of (feminine plural)', graffi: 'scratches (plural of il graffio)', romperlo: 'to break it (from rompere)',
   'qualità-prezzo': 'quality-price (il rapporto qualità-prezzo: value for money)', pezzo: 'piece · part (il pezzo di ricambio: spare part)', ricambio: 'replacement · spare (il pezzo di ricambio: spare part)',
   gratuita: 'free · free of charge (feminine of gratuito)', schermo: 'screen', nessun: 'no · not any', nessuna: 'no · not any (feminine)', modello: 'model' });
+/* unit 49 (4.59.0) */
+Object.assign(LESSON_GLOSS.it, {
+  sentire: 'to hear · to feel (farsi sentire: to get in touch)', saremmo: 'we would be (from essere)', scusato: 'apologized (from scusarsi)', pace: 'peace (fare pace: to make up)',
+  offesa: 'offended (feminine of offeso) · offence', saprei: 'I would know (from sapere)', porre: 'to put · to set', saper: 'to know how (short form of sapere)', comportamento: 'behavior · behaviour',
+  dovesse: 'should (se dovesse: if he or she should)', dovessi: 'should (se dovessi: if you should)', avvisami: 'let me know (from avvisare)', immischiarmi: 'to interfere · to get involved (from immischiarsi)',
+  sii: 'be (informal command of essere)', amicizia: 'friendship', lascino: 'leave (subjunctive of lasciare; si lascino: they break up)' });
